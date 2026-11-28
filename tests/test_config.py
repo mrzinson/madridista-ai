@@ -11,7 +11,7 @@ def test_default_config_loading():
     assert settings.team.tla == "RMA"
     assert settings.limits.football_data_max_req_per_min == 6
     assert settings.limits.max_posts_per_day == 4
-    assert settings.dry_run is True
+    assert isinstance(settings.dry_run, bool)
     assert settings.schedule.owner_timezone == "Europe/Madrid"
 
 

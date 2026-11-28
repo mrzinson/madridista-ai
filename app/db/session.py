@@ -29,7 +29,8 @@ def get_engine() -> AsyncEngine:
             echo=False,
             future=True,
             pool_pre_ping=True,
-            pool_recycle=300,
+            pool_recycle=60,
+            pool_timeout=20,
         )
     return _engine
 
