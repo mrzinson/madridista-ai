@@ -139,12 +139,21 @@ async def send_draft_to_owner(
     message_text = "\n".join(lines)
     keyboard = draft_approval_keyboard(draft_id)
 
-    msg = await app.bot.send_message(
-        chat_id=owner_chat_id,
-        text=message_text,
-        parse_mode=ParseMode.MARKDOWN,
-        reply_markup=keyboard,
-    )
+    try:
+        msg = await app.bot.send_message(
+            chat_id=owner_chat_id,
+            text=message_text,
+            parse_mode=ParseMode.MARKDOWN,
+            reply_markup=keyboard,
+        )
+    except Exception:
+        # Fallback if markdown parser fails due to unescaped chars in generated text
+        msg = await app.bot.send_message(
+            chat_id=owner_chat_id,
+            text=message_text,
+            parse_mode=None,
+            reply_markup=keyboard,
+        )
 
     # Store telegram_message_id so we can edit it later
     async with get_session() as session:
