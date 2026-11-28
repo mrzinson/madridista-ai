@@ -28,6 +28,8 @@ def get_engine() -> AsyncEngine:
             settings.database_url,
             echo=False,
             future=True,
+            pool_pre_ping=True,
+            pool_recycle=300,
         )
     return _engine
 

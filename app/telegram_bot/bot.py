@@ -129,10 +129,16 @@ async def cmd_stub_draft(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     )
 
 
+async def on_telegram_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handle unhandled errors from telegram handlers or network loops."""
+    logger.warning("Telegram update error handled", error=str(context.error))
+
+
 def create_bot_application(token: Optional[str] = None) -> Application:
     """Build and configure the Telegram Bot Application with all handlers."""
     bot_token = token or settings.telegram_bot_token
     app = ApplicationBuilder().token(bot_token).build()
+    app.add_error_handler(on_telegram_error)
 
     # Global owner-only guard (runs in group -1 before all other handlers)
     app.add_handler(TypeHandler(Update, owner_only_guard), group=-1)

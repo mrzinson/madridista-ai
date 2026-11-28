@@ -215,7 +215,7 @@ async def check_and_trigger_match_drafts(
                 created_draft_ids.append(draft.id)
                 existing_drafts.append(draft)
                 if bot_app is not None and settings.owner_chat_id:
-                    await send_draft_to_owner(bot_app, draft.id, settings.owner_chat_id)
+                    await send_draft_to_owner(bot_app, draft.id, owner_chat_id=settings.owner_chat_id)
 
         # 2. FULL-TIME TRIGGER: finished within the last 3 hours
         hours_since = (now - m_dt).total_seconds() / 3600
@@ -227,7 +227,7 @@ async def check_and_trigger_match_drafts(
                 created_draft_ids.append(draft.id)
                 existing_drafts.append(draft)
                 if bot_app is not None and settings.owner_chat_id:
-                    await send_draft_to_owner(bot_app, draft.id, settings.owner_chat_id)
+                    await send_draft_to_owner(bot_app, draft.id, owner_chat_id=settings.owner_chat_id)
 
     if created_draft_ids:
         await session.commit()
@@ -249,7 +249,7 @@ async def trigger_table_snapshot_draft(
     draft = await engine.generate_draft(session, post_type="TABLE_SNAPSHOT", facts=facts_pkt)
 
     if bot_app is not None and settings.owner_chat_id:
-        await send_draft_to_owner(bot_app, draft.id, settings.owner_chat_id)
+        await send_draft_to_owner(bot_app, draft.id, owner_chat_id=settings.owner_chat_id)
 
     return draft.id
 
