@@ -287,7 +287,12 @@ async def cmd_post(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                 post_type = "ENGAGEMENT"
 
             engine = ContentEngine()
-            draft = await engine.generate_draft(session, post_type=post_type, facts=facts_pkt)
+            draft = await engine.generate_draft(
+                session,
+                post_type=post_type,
+                facts=facts_pkt,
+                run_llm_verifier=False,  # Skip slow LLM verifier for on-demand /post
+            )
             await session.commit()
             draft_id = draft.id
 
