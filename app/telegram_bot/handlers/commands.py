@@ -249,6 +249,57 @@ async def cmd_idea(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 # ──────────────────────────────────────────────
+# /post or /generate
+# ──────────────────────────────────────────────
+
+async def cmd_post(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Generate a fresh post draft on demand using Gemini AI and send it to owner."""
+    loc = _locale(context)
+    user_idea = " ".join(context.args) if context.args else ""
+
+    loading_text = (
+        "⏳ *Qoraal cusub ayaa lagu diyaarinayaa Gemini AI... Fadlan sug wax yar...*"
+        if loc == "so"
+        else "⏳ *Generating new post draft with Gemini AI... Please wait...*"
+    )
+    wait_msg = await update.message.reply_text(loading_text, parse_mode=ParseMode.MARKDOWN)  # type: ignore[union-attr]
+
+    try:
+        from app.services.content import ContentEngine
+        from app.services.facts import FactsService
+        from app.telegram_bot.handlers.approval import send_draft_to_owner
+
+        async with get_session() as session:
+            facts_svc = FactsService()
+            facts_pkt = await facts_svc.build_facts_packet(session)
+            if user_idea:
+                facts_pkt.owner_notes = user_idea
+                post_type = "OWNER_IDEA"
+            else:
+                post_type = "ENGAGEMENT"
+
+            engine = ContentEngine()
+            draft = await engine.generate_draft(session, post_type=post_type, facts=facts_pkt)
+            await session.commit()
+            draft_id = draft.id
+
+        await send_draft_to_owner(
+            context.application,
+            draft_id,
+            owner_chat_id=settings.owner_chat_id,
+            locale=loc,
+        )
+        try:
+            await wait_msg.delete()
+        except Exception:
+            pass
+    except Exception as exc:
+        logger.error("Failed to generate on-demand post", error=str(exc))
+        err_msg = f"❌ Qalad: {exc}" if loc == "so" else f"❌ Error: {exc}"
+        await update.message.reply_text(err_msg)  # type: ignore[union-attr]
+
+
+# ──────────────────────────────────────────────
 # /facts
 # ──────────────────────────────────────────────
 

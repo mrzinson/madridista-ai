@@ -38,12 +38,12 @@ class ContentEngine:
 
     def __init__(
         self,
-        gemini_client: GeminiClient,
+        gemini_client: Optional[GeminiClient] = None,
         verifier: Optional[DraftVerifier] = None,
         templates_dir: Optional[Path] = None,
     ) -> None:
-        self.gemini_client = gemini_client
-        self.verifier = verifier or DraftVerifier(gemini_client=gemini_client)
+        self.gemini_client = gemini_client or GeminiClient()
+        self.verifier = verifier or DraftVerifier(gemini_client=self.gemini_client)
         t_dir = templates_dir or Path("prompts/templates")
         self._jinja = Environment(loader=FileSystemLoader(str(t_dir)), autoescape=False)
 

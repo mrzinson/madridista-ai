@@ -73,7 +73,7 @@
   "btn_confirm_edit": "✅ Xaqiiji",
   "btn_cancel_edit": "🚫 Ka Noqo",
   "error_generic": "❌ Khalad ayaa dhacay: {error}\n\nSoo dir /status si aad u hubiso.",
-  "command_list": "📋 *Amarrada La Heli Karo:*\n\n/today — Kullamadii maanta\n/queue — Liiska sugaya\n/idea <qoraal> — Fikrad cusub\n/facts <xaqiiqo> — Kudar xaqiiqo\n/match — Kulan gacanta ku geli\n/status — Xaaladda nidaamka\n/stats — Xogta nidaamka\n/pause — Hakad\n/resume — Dib u bilaab\n/kill — Jooji degdeg ah\n/lang <so|en> — Beddel luqadda",
+  "command_list": "📋 *Amarrada La Heli Karo:*\n\n/post [fikrad] — ⚡ Samee qoraal cusub hadda (Gemini AI)\n/stub_draft — 🧪 Tijaabi ansixinta qoraal\n/today — Kullamadii maanta\n/queue — Liiska sugaya\n/idea <qoraal> — Fikrad cusub ku dar\n/facts <xaqiiqo> — Kudar xaqiiqo\n/match — Kulan gacanta ku geli\n/status — Xaaladda nidaamka\n/stats — Xogta nidaamka\n/pause — Hakad\n/resume — Dib u bilaab\n/kill — Jooji degdeg ah\n/lang <so|en> — Beddel luqadda",
   "reply_header": "💬 *Faallo Cusub oo Facebook ah:*",
   "reply_author": "👤 Qoraha: {author}",
   "reply_comment": "📝 Faallada:\n\"{comment}\"",
