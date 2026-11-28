@@ -46,17 +46,25 @@ async def _get_db_settings(session) -> SettingsModel:  # type: ignore[no-untyped
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     loc = _locale(context)
-    await update.message.reply_text(  # type: ignore[union-attr]
-        t("welcome", loc) + "\n\n" + t("command_list", loc),
-        parse_mode=ParseMode.MARKDOWN,
-    )
+    msg_text = t("welcome", loc) + "\n\n" + t("command_list", loc)
+    try:
+        await update.message.reply_text(  # type: ignore[union-attr]
+            msg_text,
+            parse_mode=ParseMode.MARKDOWN,
+        )
+    except Exception:
+        await update.message.reply_text(msg_text)  # type: ignore[union-attr]
 
 
 async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     loc = _locale(context)
-    await update.message.reply_text(  # type: ignore[union-attr]
-        t("command_list", loc), parse_mode=ParseMode.MARKDOWN
-    )
+    msg_text = t("command_list", loc)
+    try:
+        await update.message.reply_text(  # type: ignore[union-attr]
+            msg_text, parse_mode=ParseMode.MARKDOWN
+        )
+    except Exception:
+        await update.message.reply_text(msg_text)  # type: ignore[union-attr]
 
 
 # ──────────────────────────────────────────────
