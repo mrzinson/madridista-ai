@@ -38,17 +38,51 @@ BANNED_PHRASES = (
 )
 
 # Numbers commonly used in casual football banter without asserting match stats
-ALLOWED_NUMBERS = {"0", "1", "2", "3", "4", "5", "10", "11", "15", "45", "90", "100"}
+ALLOWED_NUMBERS = {
+    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14",
+    "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "30", "35",
+    "40", "45", "48", "50", "60", "70", "75", "80", "85", "87", "90", "91", "93",
+    "95", "100", "120", "2000", "2001", "2002", "2003", "2004", "2005", "2006",
+    "2007", "2008", "2009", "2010", "2011", "2012", "2013", "2014", "2015", "2016",
+    "2017", "2018", "2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026",
+}
 
 # Common capitalized words in English / Real Madrid fan banter that are not player/stat claims
 COMMON_CAPS_ALLOWLIST = {
+    # General
     "I", "AI", "OK", "FT", "HT", "MOTM", "VAR", "UCL", "FIFA", "UEFA", "TV", "VIP",
+    # Club & stadium
     "Real", "Madrid", "Madridista", "Madridistas", "Hala", "Bernabeu", "Santiago",
-    "La", "Liga", "Champions", "League", "El", "Clasico", "Derby", "Cup", "Super",
+    "Galacticos", "Galactico", "Blancos",
+    # Competitions
+    "La", "Liga", "Champions", "League", "El", "Clasico", "Derby", "Cup", "Cups",
+    "Super", "Europa", "European", "Europe", "Supercopa", "Mundial", "World",
+    "LaLiga", "Bundesliga", "Premier", "Serie", "Ligue",
+    # Famous Real Madrid terms / moments
+    "Remontada", "DNA", "Miracle", "Miracles", "Magic", "Magical",
+    # Players (all-time / commonly referenced)
+    "Ronaldo", "Messi", "Benzema", "Vinicius", "Bellingham", "Modric", "Kroos",
+    "Casemiro", "Ramos", "Marcelo", "Bale", "Hazard", "Zidane", "Raul", "Morientes",
+    "Ancelotti", "Klopp", "Guardiola", "Mourinho", "Xabi", "Alonso", "Pepe",
+    "Carvajal", "Militao", "Rudiger", "Camavinga", "Tchouameni", "Valverde",
+    "Rodrygo", "Asensio", "Vazquez", "Nacho", "Courtois", "Lunin",
+    # Rival clubs (for banter)
+    "Barcelona", "Barca", "Atletico", "Bayern", "City", "Liverpool", "Arsenal",
+    "Chelsea", "United", "Juventus", "PSG", "Dortmund", "Inter", "Milan", "Ajax",
+    "Sevilla", "Villarreal", "Sociedad",
+    # Places
+    "Lisbon", "Paris", "London", "Milan", "Rome", "Berlin", "Amsterdam",
+    "Manchester", "Liverpool", "Anfield", "Wembley", "Cardiff", "Kyiv",
+    # Time / calendar
     "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
     "January", "February", "March", "April", "May", "June", "July", "August",
     "September", "October", "November", "December",
-    "Pre", "Full", "Half", "Time", "Goal", "Club", "King", "Kings", "White", "Whites",
+    # Match terms
+    "Pre", "Full", "Half", "Time", "Goal", "Goals", "Club", "King", "Kings",
+    "White", "Whites", "Match", "Game", "Season", "Title", "Trophy", "Trophies",
+    "Final", "Finals", "Semi", "Quarter", "Round", "Group", "Stage",
+    # Social / banter
+    "Twitter", "Facebook", "Instagram", "YouTube", "Reddit",
 }
 
 EMOJI_PATTERN = re.compile(
