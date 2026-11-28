@@ -1,0 +1,13 @@
+Write 3 caption variants (A, B, C) for an original photo uploaded by the Page owner.
+Follow the owner's caption instruction and use ONLY verified facts from FACTS_PACKET.
+
+OWNER PHOTO INSTRUCTION:
+{{ photo_instruction | default("Write a fun Real Madrid caption for this photo.") }}
+
+FACTS_PACKET:
+{{ facts_json }}
+
+{% if feedback %}
+PREVIOUS ATTEMPT FEEDBACK (fix these issues):
+{{ feedback }}
+{% endif %}

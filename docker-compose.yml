@@ -1,0 +1,29 @@
+services:
+  madridista-ai:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: madridista_ai
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - DRY_RUN=${DRY_RUN:-true}
+      - APP_ENV=${APP_ENV:-production}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - DATABASE_URL=sqlite+aiosqlite:///data/madridista.db
+      - DATA_DIR=/app/data
+      - MEDIA_DIR=/app/data/media
+    volumes:
+      - madridista_data:/app/data
+      - ./config.yaml:/app/config.yaml:ro
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.main", "--healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  madridista_data:
+    driver: local

@@ -1,0 +1,40 @@
+# Madridista AI - Core Configuration
+team:
+  id: 86
+  name: "Real Madrid CF"
+  short_name: "Real Madrid"
+  tla: "RMA"
+
+competitions:
+  primary:
+    - code: "PD"
+      name: "Primera Division (La Liga)"
+    - code: "CL"
+      name: "UEFA Champions League"
+  secondary:
+    - code: "PL"
+      name: "Premier League"
+    - code: "BL1"
+      name: "Bundesliga"
+    - code: "SA"
+      name: "Serie A"
+
+limits:
+  max_posts_per_day: 4
+  min_gap_minutes: 90
+  max_gemini_calls_per_day: 50
+  football_data_max_req_per_min: 6
+  comment_poll_minutes: 5
+  comment_max_history_days: 7
+  similarity_threshold: 0.8
+  similarity_lookback_posts: 60
+
+schedule:
+  owner_timezone: "Europe/Madrid"
+  quiet_hours_start: 23
+  quiet_hours_end: 7
+
+features:
+  enable_grounding: false
+  fd_plan: "free" # free | livescores | deep
+  auto_reply_mode: false

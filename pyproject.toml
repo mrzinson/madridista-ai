@@ -1,0 +1,36 @@
+[project]
+name = "madridista-ai"
+version = "0.1.0"
+description = "AI-assisted Facebook Page management system for Real Madrid fan community"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "aiosqlite==0.22.1",
+    "alembic==1.20.1",
+    "APScheduler==3.11.3",
+    "google-genai==3.6.1",
+    "httpx==0.28.1",
+    "jinja2==3.1.6",
+    "langdetect==1.0.9",
+    "pillow==13.0.0",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.3",
+    "python-dotenv==1.2.4",
+    "python-telegram-bot==22.8",
+    "pyyaml==6.0.4",
+    "rapidfuzz==3.14.6",
+    "sqlalchemy==2.1.9",
+    "structlog==26.1.0",
+    "tenacity==9.1.4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+python_files = "test_*.py"

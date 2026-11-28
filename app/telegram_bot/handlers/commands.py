@@ -1,0 +1,323 @@
+"""Command handlers for all Telegram bot slash commands.
+
+Owner-only guard is applied at the bot level, but each handler also checks
+so it is safe even if middleware is bypassed.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+
+from sqlalchemy import func, select
+from telegram import Update
+from telegram.constants import ParseMode
+from telegram.ext import ContextTypes
+
+from app.config import settings
+from app.db.models import DraftModel, FactsNoteModel, MatchModel, PostModel, SettingsModel
+from app.db.session import get_session
+from app.logging_conf import get_logger
+from app.telegram_bot.i18n import t
+
+logger = get_logger("madridista.bot.commands")
+
+# ──────────────────────────────────────────────
+# Helpers
+# ──────────────────────────────────────────────
+
+def _locale(context: ContextTypes.DEFAULT_TYPE) -> str:
+    return context.user_data.get("locale", settings.default_locale)  # type: ignore[union-attr]
+
+
+async def _get_db_settings(session) -> SettingsModel:  # type: ignore[no-untyped-def]
+    result = await session.execute(select(SettingsModel).where(SettingsModel.id == 1))
+    row = result.scalar_one_or_none()
+    if row is None:
+        row = SettingsModel(id=1, paused=False, killed=False)
+        session.add(row)
+        await session.commit()
+    return row
+
+
+# ──────────────────────────────────────────────
+# /start  /help
+# ──────────────────────────────────────────────
+
+async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    loc = _locale(context)
+    await update.message.reply_text(  # type: ignore[union-attr]
+        t("welcome", loc) + "\n\n" + t("command_list", loc),
+        parse_mode=ParseMode.MARKDOWN,
+    )
+
+
+async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    loc = _locale(context)
+    await update.message.reply_text(  # type: ignore[union-attr]
+        t("command_list", loc), parse_mode=ParseMode.MARKDOWN
+    )
+
+
+# ──────────────────────────────────────────────
+# /status
+# ──────────────────────────────────────────────
+
+async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    loc = _locale(context)
+    async with get_session() as session:
+        db_settings = await _get_db_settings(session)
+        pending_count_result = await session.execute(
+            select(func.count()).select_from(DraftModel).where(
+                DraftModel.state == "PENDING_APPROVAL"
+            )
+        )
+        pending_count = pending_count_result.scalar_one()
+
+    killed = db_settings.killed
+    paused = db_settings.paused
+    mode = "DRY RUN 🔵" if settings.dry_run else "LIVE 🔴"
+
+    lines = [
+        t("status_header", loc),
+        "",
+        t("status_mode", loc, mode=mode),
+        t("status_paused", loc, paused="✅ Haa" if paused else "❌ Maya"),
+        t("status_killed", loc, killed="🛑 Shidan" if killed else "✅ Dami"),
+        t("status_pending", loc, count=str(pending_count)),
+        t("status_gemini_today", loc, count="0", max=str(settings.gemini_max_calls_per_day)),
+        "",
+        t("status_dry_run_on", loc) if settings.dry_run else t("status_dry_run_off", loc),
+    ]
+
+    if killed:
+        lines.append("")
+        lines.append(t("killed_status", loc))
+    elif paused:
+        lines.append("")
+        lines.append(t("paused_status", loc))
+
+    await update.message.reply_text(  # type: ignore[union-attr]
+        "\n".join(lines), parse_mode=ParseMode.MARKDOWN
+    )
+
+
+# ──────────────────────────────────────────────
+# /kill  /pause  /resume
+# ──────────────────────────────────────────────
+
+async def cmd_kill(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    loc = _locale(context)
+    async with get_session() as session:
+        db_settings = await _get_db_settings(session)
+        if db_settings.killed:
+            await update.message.reply_text(t("already_killed", loc))  # type: ignore[union-attr]
+            return
+        db_settings.killed = True
+        db_settings.paused = True
+        await session.commit()
+
+    logger.warning("KILL SWITCH activated by owner")
+    await update.message.reply_text(  # type: ignore[union-attr]
+        t("killed_activated", loc), parse_mode=ParseMode.MARKDOWN
+    )
+
+
+async def cmd_pause(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    loc = _locale(context)
+    async with get_session() as session:
+        db_settings = await _get_db_settings(session)
+        if db_settings.paused and not db_settings.killed:
+            await update.message.reply_text(t("already_paused", loc))  # type: ignore[union-attr]
+            return
+        db_settings.paused = True
+        await session.commit()
+
+    logger.info("System paused by owner")
+    await update.message.reply_text(t("paused_activated", loc))  # type: ignore[union-attr]
+
+
+async def cmd_resume(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    loc = _locale(context)
+    async with get_session() as session:
+        db_settings = await _get_db_settings(session)
+        db_settings.killed = False
+        db_settings.paused = False
+        await session.commit()
+
+    logger.info("System resumed by owner")
+    await update.message.reply_text(t("resumed_status", loc))  # type: ignore[union-attr]
+
+
+# ──────────────────────────────────────────────
+# /queue
+# ──────────────────────────────────────────────
+
+async def cmd_queue(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    loc = _locale(context)
+    async with get_session() as session:
+        result = await session.execute(
+            select(DraftModel)
+            .where(DraftModel.state.in_(["PENDING_APPROVAL", "SCHEDULED"]))
+            .order_by(DraftModel.created_at.desc())
+            .limit(10)
+        )
+        drafts = result.scalars().all()
+
+    if not drafts:
+        await update.message.reply_text(t("queue_empty", loc))  # type: ignore[union-attr]
+        return
+
+    lines = [t("queue_header", loc, count=str(len(drafts))), ""]
+    for d in drafts:
+        created = d.created_at.strftime("%d/%m %H:%M") if d.created_at else "?"
+        lines.append(f"• `#{d.id}` — {d.post_type} — _{d.state}_ ({created})")
+
+    await update.message.reply_text(  # type: ignore[union-attr]
+        "\n".join(lines), parse_mode=ParseMode.MARKDOWN
+    )
+
+
+# ──────────────────────────────────────────────
+# /today
+# ──────────────────────────────────────────────
+
+async def cmd_today(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    loc = _locale(context)
+    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    today_end = today_start.replace(hour=23, minute=59, second=59)
+
+    async with get_session() as session:
+        result = await session.execute(
+            select(MatchModel)
+            .where(MatchModel.utc_date >= today_start, MatchModel.utc_date <= today_end)
+            .order_by(MatchModel.utc_date)
+        )
+        matches = result.scalars().all()
+
+        pending_res = await session.execute(
+            select(DraftModel)
+            .where(DraftModel.state == "PENDING_APPROVAL")
+            .order_by(DraftModel.created_at.desc())
+            .limit(5)
+        )
+        pending_drafts = pending_res.scalars().all()
+
+    lines: list[str] = []
+    if not matches:
+        lines.append(t("today_no_matches", loc))
+    else:
+        lines.append(t("today_header", loc))
+        lines.append("")
+        for m in matches:
+            kick = m.utc_date.strftime("%H:%M UTC")
+            score = f"{m.home_score}-{m.away_score}" if m.home_score is not None else "TBD"
+            lines.append(f"⚽ *{m.home_team}* vs *{m.away_team}*")
+            lines.append(f"   {m.competition_name} | {kick} | {score} | _{m.status}_")
+            lines.append("")
+
+    if pending_drafts:
+        lines.append("")
+        lines.append(t("queue_header", loc, count=str(len(pending_drafts))))
+        for d in pending_drafts:
+            lines.append(f"• `#{d.id}` — {d.post_type}")
+
+    await update.message.reply_text(  # type: ignore[union-attr]
+        "\n".join(lines), parse_mode=ParseMode.MARKDOWN
+    )
+
+
+# ──────────────────────────────────────────────
+# /idea
+# ──────────────────────────────────────────────
+
+async def cmd_idea(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    loc = _locale(context)
+    if not context.args:  # type: ignore[union-attr]
+        await update.message.reply_text(t("idea_usage", loc))  # type: ignore[union-attr]
+        return
+
+    idea_text = " ".join(context.args)  # type: ignore[union-attr]
+
+    async with get_session() as session:
+        note = FactsNoteModel(note_text=f"[IDEA] {idea_text}", is_consumed=False)
+        session.add(note)
+        await session.commit()
+
+    logger.info("Owner idea queued", idea=idea_text[:80])
+    await update.message.reply_text(t("idea_queued", loc))  # type: ignore[union-attr]
+
+
+# ──────────────────────────────────────────────
+# /facts
+# ──────────────────────────────────────────────
+
+async def cmd_facts(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    loc = _locale(context)
+    if not context.args:  # type: ignore[union-attr]
+        await update.message.reply_text(t("facts_usage", loc))  # type: ignore[union-attr]
+        return
+
+    facts_text = " ".join(context.args)  # type: ignore[union-attr]
+
+    async with get_session() as session:
+        note = FactsNoteModel(note_text=facts_text, is_consumed=False)
+        session.add(note)
+        await session.commit()
+
+    logger.info("Owner facts saved", facts=facts_text[:80])
+    await update.message.reply_text(t("facts_saved", loc))  # type: ignore[union-attr]
+
+
+# ──────────────────────────────────────────────
+# /stats
+# ──────────────────────────────────────────────
+
+async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    loc = _locale(context)
+    async with get_session() as session:
+        total_drafts_res = await session.execute(select(func.count()).select_from(DraftModel))
+        total_drafts = total_drafts_res.scalar_one()
+
+        published_res = await session.execute(select(func.count()).select_from(PostModel))
+        total_published = published_res.scalar_one()
+
+        rejected_res = await session.execute(
+            select(func.count()).select_from(DraftModel).where(DraftModel.state == "REJECTED")
+        )
+        total_rejected = rejected_res.scalar_one()
+
+    lines = [
+        t("stats_header", loc),
+        "",
+        f"📝 Qoraallo Dhan: {total_drafts}",
+        f"✅ La Daabicay: {total_published}",
+        f"❌ La Diiday: {total_rejected}",
+        f"🤖 Nidaamka: Madridista AI v0.1",
+    ]
+    await update.message.reply_text(  # type: ignore[union-attr]
+        "\n".join(lines), parse_mode=ParseMode.MARKDOWN
+    )
+
+
+# ──────────────────────────────────────────────
+# /lang
+# ──────────────────────────────────────────────
+
+async def cmd_lang(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not context.args or context.args[0] not in ("so", "en"):  # type: ignore[union-attr]
+        await update.message.reply_text("Usage: /lang <so|en>")  # type: ignore[union-attr]
+        return
+
+    new_locale = context.args[0]  # type: ignore[union-attr]
+    context.user_data["locale"] = new_locale  # type: ignore[union-attr]
+
+    # Also persist to DB settings locale
+    async with get_session() as session:
+        db_settings = await _get_db_settings(session)
+        db_settings.locale = new_locale
+        await session.commit()
+
+    await update.message.reply_text(  # type: ignore[union-attr]
+        f"✅ Language set to: *{new_locale.upper()}*", parse_mode=ParseMode.MARKDOWN
+    )

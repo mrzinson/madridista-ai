@@ -1,0 +1,11 @@
+Write 3 full-time reaction variants (A, B, C) for the finished match in FACTS_PACKET.
+React to the final scoreline, half-time turnaround (if known), or table impact.
+CRITICAL: If scorers_known is false, do NOT name goal scorers unless they are explicitly in owner_notes.
+
+FACTS_PACKET:
+{{ facts_json }}
+
+{% if feedback %}
+PREVIOUS ATTEMPT FEEDBACK (fix these issues):
+{{ feedback }}
+{% endif %}
