@@ -109,30 +109,18 @@ class ContentEngine:
         if post_type == "FULL_TIME":
             expires_at = datetime.now(timezone.utc) + timedelta(hours=6)
 
-        draft = DraftModel(
-            post_type=post_type,
-            state="CREATED",
-            facts_json=facts_json,
-            media_path=media_path,
-            expires_at=expires_at,
-        )
-        session.add(draft)
-        await session.flush()
-
-        # Attempt 1
+        # Generate variants with Gemini first (NO DB transaction held open during LLM call)
         prompt = self.render_prompt(post_type, facts, extra_context=extra_context)
         variants, grounding_sources = await self.gemini_client.generate_variants(prompt)
-        draft.state = "GENERATED"
 
         issues, risk_flags = await self._verify_and_dedupe_variants(
             variants, facts_json, recent_posts, run_llm_verifier=run_llm_verifier
         )
 
-        # Regenerate once if any verification or dedupe issues were found
-        if issues:
+        # Regenerate once only if strict verification is enabled and issues were found
+        if issues and run_llm_verifier:
             logger.info(
                 "Verification/dedupe issues on attempt 1, regenerating once",
-                draft_id=draft.id,
                 issues=issues,
             )
             feedback_str = "\n".join(issues)
@@ -155,10 +143,20 @@ class ContentEngine:
             "B": variants.B.model_dump(),
             "C": variants.C.model_dump(),
         }
-        draft.variants_json = json.dumps(variants_dict)
-        draft.risk_flags = "\n".join(risk_flags) if risk_flags else None
-        draft.warning_notes = "\n".join(issues) if issues else None
-        draft.state = "VERIFIED"
+
+        # Now persist in a quick transaction
+        draft = DraftModel(
+            post_type=post_type,
+            state="VERIFIED",
+            facts_json=facts_json,
+            variants_json=json.dumps(variants_dict),
+            risk_flags="\n".join(risk_flags) if risk_flags else None,
+            warning_notes="\n".join(issues) if issues else None,
+            media_path=media_path,
+            expires_at=expires_at,
+        )
+        session.add(draft)
+        await session.flush()
 
         session.add(
             AuditLogModel(

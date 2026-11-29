@@ -38,7 +38,7 @@ class RepliesService:
         self, session: AsyncSession, post: PostModel
     ) -> list[ReplyModel]:
         """Fetch and process new comments for a specific published post."""
-        if not post.fb_post_id:
+        if not post.fb_post_id or post.fb_post_id.startswith("sim_post_"):
             return []
 
         try:
@@ -142,7 +142,10 @@ class RepliesService:
         cutoff = datetime.now(timezone.utc) - timedelta(days=lookback_days)
 
         res = await session.execute(
-            select(PostModel).where(PostModel.published_at >= cutoff)
+            select(PostModel).where(
+                PostModel.published_at >= cutoff,
+                ~PostModel.fb_post_id.like("sim_post_%"),
+            )
         )
         posts = res.scalars().all()
 

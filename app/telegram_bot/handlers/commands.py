@@ -277,15 +277,19 @@ async def cmd_post(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         from app.services.facts import FactsService
         from app.telegram_bot.handlers.approval import send_draft_to_owner
 
+        # Step 1: Read facts quickly and close session immediately
         async with get_session() as session:
             facts_svc = FactsService()
             facts_pkt = await facts_svc.build_facts_packet(session)
-            if user_idea:
-                facts_pkt.owner_notes = user_idea
-                post_type = "OWNER_IDEA"
-            else:
-                post_type = "ENGAGEMENT"
 
+        if user_idea:
+            facts_pkt.owner_notes.append(user_idea)
+            post_type = "OWNER_IDEA"
+        else:
+            post_type = "ENGAGEMENT"
+
+        # Step 2: Generate draft in a fresh session (AI call happens before DB write)
+        async with get_session() as session:
             engine = ContentEngine()
             draft = await engine.generate_draft(
                 session,
@@ -293,7 +297,6 @@ async def cmd_post(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                 facts=facts_pkt,
                 run_llm_verifier=False,  # Skip slow LLM verifier for on-demand /post
             )
-            await session.commit()
             draft_id = draft.id
 
         await send_draft_to_owner(
