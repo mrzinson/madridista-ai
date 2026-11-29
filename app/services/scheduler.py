@@ -309,13 +309,13 @@ class MadridistaScheduler:
             replace_existing=True,
         )
 
-        # 4. Comment poller: every comment_poll_minutes
-        poll_min = settings.limits.comment_poll_minutes
+        # 4. Comment poller: every comment_poll_seconds (30s) for instant real-time auto-replies
+        poll_sec = settings.limits.comment_poll_seconds
         self.scheduler.add_job(
             self._job_poll_comments,
-            trigger=IntervalTrigger(minutes=poll_min),
+            trigger=IntervalTrigger(seconds=poll_sec),
             id="poll_comments",
-            name="Poll Facebook comments and draft replies",
+            name="Poll Facebook comments and auto-reply instantly",
             replace_existing=True,
         )
 

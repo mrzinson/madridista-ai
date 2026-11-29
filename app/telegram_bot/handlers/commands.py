@@ -431,3 +431,48 @@ async def cmd_news(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         logger.error("Error in cmd_news", error=str(exc))
         err_msg = f"❌ Khalad ayaa dhacay: {str(exc)}" if loc == "so" else f"❌ Error: {str(exc)}"
         await status_msg.edit_text(err_msg)
+
+
+async def cmd_comments(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Owner command to trigger immediate Facebook comments check and auto-reply."""
+    loc = _locale(context)
+    waiting_msg = (
+        "💬 *Waxaan baarayaa faallooyinka cusub ee Facebook si degdeg ah loogu jawaabo...*"
+        if loc == "so"
+        else "💬 *Checking Facebook for new comments to reply immediately...*"
+    )
+    status_msg = await update.message.reply_text(waiting_msg, parse_mode=ParseMode.MARKDOWN)  # type: ignore[union-attr]
+
+    try:
+        from app.services.replies import RepliesService, send_reply_draft_to_owner
+        svc = RepliesService()
+        async with get_session() as session:
+            replies = await svc.poll_all_recent_posts(session)
+            if replies and context.application is not None and settings.owner_chat_id:
+                for rep in replies:
+                    await send_reply_draft_to_owner(
+                        app=context.application,
+                        reply_id=rep.id,
+                        session=session,
+                        owner_chat_id=settings.owner_chat_id,
+                        locale=loc,
+                    )
+
+        if replies:
+            done_msg = (
+                f"⚡ *{len(replies)} faallo cusub ayaa la helay waana loogu jawaabay Facebook!*"
+                if loc == "so"
+                else f"⚡ *{len(replies)} new comments detected and replied to instantly!*"
+            )
+            await status_msg.edit_text(done_msg, parse_mode=ParseMode.MARKDOWN)
+        else:
+            no_rep_msg = (
+                "ℹ️ *Wax faallo cusub ah oo hadda jawaab u baahan lama helin.*"
+                if loc == "so"
+                else "ℹ️ *No new comments awaiting reply at the moment.*"
+            )
+            await status_msg.edit_text(no_rep_msg, parse_mode=ParseMode.MARKDOWN)
+    except Exception as exc:
+        logger.error("Error in cmd_comments", error=str(exc))
+        err_msg = f"❌ Khalad ayaa dhacay: {str(exc)}" if loc == "so" else f"❌ Error: {str(exc)}"
+        await status_msg.edit_text(err_msg)

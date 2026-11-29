@@ -43,7 +43,8 @@ class LimitsConfig(BaseModel):
     min_gap_minutes: int = 90
     max_gemini_calls_per_day: int = 50
     football_data_max_req_per_min: int = 6
-    comment_poll_minutes: int = 5
+    comment_poll_seconds: int = 30
+    comment_poll_minutes: int = 1
     comment_max_history_days: int = 7
     similarity_threshold: float = 0.8
     similarity_lookback_posts: int = 60

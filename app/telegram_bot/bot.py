@@ -46,6 +46,7 @@ from app.telegram_bot.handlers.commands import (
     cmd_kill,
     cmd_lang,
     cmd_news,
+    cmd_comments,
     cmd_pause,
     cmd_post,
     cmd_queue,
@@ -166,6 +167,7 @@ def create_bot_application(token: Optional[str] = None) -> Application:
     app.add_handler(CommandHandler("post", cmd_post, filters=owner_filter))
     app.add_handler(CommandHandler("generate", cmd_post, filters=owner_filter))
     app.add_handler(CommandHandler("news", cmd_news, filters=owner_filter))
+    app.add_handler(CommandHandler("comments", cmd_comments, filters=owner_filter))
     app.add_handler(CommandHandler("stub_draft", cmd_stub_draft, filters=owner_filter))
 
     # Callback queries for draft approval
