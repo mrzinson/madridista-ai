@@ -428,42 +428,72 @@ class MadridistaScheduler:
                     logger.warning("Scheduler: Daily auto-post found empty text, skipping")
                     return
 
-                # Publish directly to Facebook Page
+                # Dynamically decide between Text-only or Branded Visual Card (50/50 mix)
+                card_img = None
+                if random.random() < 0.5:
+                    try:
+                        from app.services.image_branding import generate_branded_quote_card
+                        card_img = generate_branded_quote_card(
+                            quote_text=chosen_text,
+                            headline="REAL MADRID TAKE"
+                        )
+                    except Exception as img_err:
+                        logger.warning("Failed to generate quote card, falling back to text", error=str(img_err))
+
+                # Publish to Facebook Page (Photo or Text)
                 fb = FacebookClient()
-                pub_res = await fb.publish_text(message=chosen_text)
+                if card_img and Path(card_img).exists():
+                    pub_res = await fb.publish_photo(caption=chosen_text, image_path=card_img)
+                    media_path = str(card_img)
+                else:
+                    pub_res = await fb.publish_text(message=chosen_text)
+                    media_path = None
+
                 post_id = str(pub_res.get("id") or pub_res.get("post_id") or f"fb_{draft.id}")
                 permalink = pub_res.get("permalink_url") or f"https://www.facebook.com/{post_id}"
 
                 # Update database record
                 draft.chosen_variant = var_key
                 draft.chosen_text = chosen_text
+                draft.media_path = media_path
                 draft.state = "PUBLISHED"
                 post_record = PostModel(
                     draft_id=draft.id,
                     fb_post_id=post_id,
                     permalink=permalink,
                     message=chosen_text,
+                    media_path=media_path,
                     published_at=datetime.now(timezone.utc),
                 )
                 session.add(post_record)
                 await session.commit()
 
-                logger.info("Scheduler: Daily auto-post published successfully", post_id=post_id, variant=var_key)
+                logger.info("Scheduler: Daily auto-post published successfully", post_id=post_id, variant=var_key, has_image=bool(card_img))
 
                 # Notify owner on Telegram
                 if self.bot_app is not None and settings.owner_chat_id:
+                    has_img_tag = " 🖼️ [Sawir Leh]" if card_img else ""
                     notify_text = (
-                        f"🚀 *Qoraal Cusub Ayaa Si Toos Ah Facebook Loogu Daabacay!*\n\n"
+                        f"🚀 *Qoraal Cusub Ayaa Si Toos Ah Facebook Loogu Daabacay!*{has_img_tag}\n\n"
                         f"🎯 *Nooca:* Variant {var_key}\n\n"
                         f"📝 *Qoraalka:*\n{chosen_text}\n\n"
                         f"🔗 [Ka Eeg Facebook]({permalink})"
                     )
                     try:
-                        await self.bot_app.bot.send_message(
-                            chat_id=settings.owner_chat_id,
-                            text=notify_text,
-                            parse_mode=ParseMode.MARKDOWN,
-                        )
+                        if card_img and Path(card_img).exists():
+                            with open(card_img, "rb") as photo_fh:
+                                await self.bot_app.bot.send_photo(
+                                    chat_id=settings.owner_chat_id,
+                                    photo=photo_fh,
+                                    caption=notify_text[:1024],
+                                    parse_mode=ParseMode.MARKDOWN,
+                                )
+                        else:
+                            await self.bot_app.bot.send_message(
+                                chat_id=settings.owner_chat_id,
+                                text=notify_text,
+                                parse_mode=ParseMode.MARKDOWN,
+                            )
                     except Exception:
                         await self.bot_app.bot.send_message(
                             chat_id=settings.owner_chat_id,

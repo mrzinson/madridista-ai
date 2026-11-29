@@ -50,6 +50,7 @@ async def test_full_approval_flow_dry_run(test_session, monkeypatch):
         yield test_session
 
     monkeypatch.setattr("app.telegram_bot.handlers.approval.get_session", mock_get_session)
+    monkeypatch.setattr("app.telegram_bot.handlers.approval.settings.dry_run", True)
 
     # Create draft
     variants = {
@@ -113,6 +114,7 @@ async def test_edit_flow(test_session, monkeypatch):
         yield test_session
 
     monkeypatch.setattr("app.telegram_bot.handlers.approval.get_session", mock_get_session)
+    monkeypatch.setattr("app.telegram_bot.handlers.approval.settings.dry_run", True)
 
     draft = DraftModel(
         post_type="NEXT_DAY",
@@ -149,6 +151,7 @@ async def test_schedule_and_reject_flow(test_session, monkeypatch):
         yield test_session
 
     monkeypatch.setattr("app.telegram_bot.handlers.approval.get_session", mock_get_session)
+    monkeypatch.setattr("app.telegram_bot.handlers.approval.settings.dry_run", True)
 
     d1 = DraftModel(
         post_type="TABLE_SNAPSHOT",
