@@ -44,18 +44,27 @@ async def _get_db_settings(session) -> SettingsModel:  # type: ignore[no-untyped
 # /start  /help
 # ──────────────────────────────────────────────
 
+def _build_dashboard_keyboard(dash_url: str) -> Optional[InlineKeyboardMarkup]:
+    dash_url = dash_url.strip()
+    if not dash_url:
+        return None
+    if dash_url.startswith("https://"):
+        return InlineKeyboardMarkup([
+            [InlineKeyboardButton(text="📱 Fur Dashboard App (Open App)", web_app=WebAppInfo(url=dash_url))]
+        ])
+    elif dash_url.startswith("http://"):
+        return InlineKeyboardMarkup([
+            [InlineKeyboardButton(text="🌐 Fur Dashboard (Browser)", url=dash_url)]
+        ])
+    return None
+
+
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     loc = _locale(context)
     msg_text = t("welcome", loc) + "\n\n" + t("command_list", loc)
     dash_url = settings.dashboard_public_url.rstrip("/")
-    keyboard = InlineKeyboardMarkup([
-        [
-            InlineKeyboardButton(
-                text="📱 Fur Dashboard App (Open App)",
-                web_app=WebAppInfo(url=dash_url),
-            )
-        ]
-    ])
+    keyboard = _build_dashboard_keyboard(dash_url)
+
     try:
         await update.message.reply_text(  # type: ignore[union-attr]
             msg_text,
@@ -70,33 +79,39 @@ async def cmd_dashboard(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     """Send an interactive Telegram Mini App button to open the visual dashboard."""
     loc = _locale(context)
     dash_url = settings.dashboard_public_url.rstrip("/")
+    keyboard = _build_dashboard_keyboard(dash_url)
 
-    keyboard = InlineKeyboardMarkup([
-        [
-            InlineKeyboardButton(
-                text="📱 Fur Dashboard App (Open App)",
-                web_app=WebAppInfo(url=dash_url),
-            )
-        ]
-    ])
+    is_https = dash_url.startswith("https://")
+    status_note = ""
+    if not is_https:
+        status_note = (
+            f"\n\n💡 *Fiiro gaar ah:* Hadda dashboard-ku wuxuu ku socdaa browser (`{dash_url}`). "
+            "Si uu toos Telegram Mini App ugu dhex furmo moobilkaaga, waxaan u baahannahay link HTTPS ah."
+            if loc == "so"
+            else
+            f"\n\n💡 *Note:* Dashboard is running locally (`{dash_url}`). "
+            "For in-app native Telegram Mini App view, an HTTPS link is required."
+        )
 
     text = (
         "👑 *MADRIDISTA AI — LIVE CONTROL DASHBOARD*\n\n"
-        "Guji badhanka hoose ee *'Fur Dashboard App'* si aad ugu dhex furto Telegram-ka App-ka rasmiga ah:\n\n"
+        "Guji badhanka hoose si aad u furto Dashboard-ka:\n\n"
         "📈 *Waxaad ku arki doontaa:*\n"
         "• Followers-ka iyo Page Likes-ka tooska ah\n"
         "• Post kasta Reactions-ka, Comments-ka iyo Shares-ka uu helay\n"
         "• Badhanno degdeg ah oo aad post ku ridi karto ama bot-ka ku hakin karto\n"
         "• Chart-ka falanqaynta todobaadlaha ah"
+        f"{status_note}"
         if loc == "so"
         else
         "👑 *MADRIDISTA AI — LIVE CONTROL DASHBOARD*\n\n"
-        "Click the button below to launch the Telegram Mini App dashboard:\n\n"
+        "Click the button below to launch the dashboard:\n\n"
         "📈 *Live Features:*\n"
         "• Real-time Facebook followers & likes\n"
         "• Live post reactions, comments & shares pulse\n"
         "• Instant actions: Post now, breaking news, comment check\n"
         "• Performance charts"
+        f"{status_note}"
     )
 
     try:
