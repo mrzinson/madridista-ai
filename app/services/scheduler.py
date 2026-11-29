@@ -15,6 +15,7 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from telegram.constants import ParseMode
 
 from app.clients.facebook import FacebookClient
 from app.clients.footballdata import FootballDataClient
@@ -320,6 +321,22 @@ class MadridistaScheduler:
             replace_existing=True,
         )
 
+        # 7. Daily Autonomous Posts: 2x per day (11:30 and 18:30 Europe/Madrid = 1:30 PM & 8:30 PM EAT)
+        self.scheduler.add_job(
+            self._job_daily_auto_post,
+            trigger=CronTrigger(hour=11, minute=30),
+            id="daily_auto_post_lunch",
+            name="Daily Autonomous Post (Lunch EAT)",
+            replace_existing=True,
+        )
+        self.scheduler.add_job(
+            self._job_daily_auto_post,
+            trigger=CronTrigger(hour=18, minute=30),
+            id="daily_auto_post_evening",
+            name="Daily Autonomous Post (Evening EAT)",
+            replace_existing=True,
+        )
+
     async def _job_sync_matches(self) -> None:
         logger.info("Scheduler: Running match sync job")
         try:
@@ -376,6 +393,84 @@ class MadridistaScheduler:
             logger.info("Scheduler: Nightly DB backup finished", path=str(backup_path))
         except Exception as exc:
             logger.error("Scheduler: Nightly backup failed", error=str(exc))
+
+    async def _job_daily_auto_post(self) -> None:
+        """Automatically generate, publish, and notify for daily content (no approval needed)."""
+        try:
+            import random
+            from app.clients.facebook import FacebookClient
+            from app.db.models import PostModel, SettingsModel
+
+            async with get_session() as session:
+                # Check system kill / pause switches
+                s_res = await session.execute(select(SettingsModel).where(SettingsModel.id == 1))
+                s_row = s_res.scalar_one_or_none()
+                if s_row and (s_row.killed or s_row.paused):
+                    logger.info("Scheduler: Daily auto-post skipped because system is killed or paused")
+                    return
+
+                facts_svc = FactsService()
+                facts_pkt = await facts_svc.build_facts_packet(session)
+
+                engine = ContentEngine()
+                draft = await engine.generate_draft(
+                    session,
+                    post_type="ENGAGEMENT",
+                    facts=facts_pkt,
+                    run_llm_verifier=False,
+                )
+
+                # Pick variant randomly among A, B, C for variety
+                variants_data = json.loads(draft.variants_json or "{}")
+                var_key = random.choice(["A", "B", "C"]) if variants_data else "A"
+                chosen_text = variants_data.get(var_key, {}).get("post_text") or ""
+                if not chosen_text:
+                    logger.warning("Scheduler: Daily auto-post found empty text, skipping")
+                    return
+
+                # Publish directly to Facebook Page
+                fb = FacebookClient()
+                pub_res = await fb.publish_text(message=chosen_text)
+                post_id = str(pub_res.get("id") or pub_res.get("post_id") or f"fb_{draft.id}")
+                permalink = pub_res.get("permalink_url") or f"https://www.facebook.com/{post_id}"
+
+                # Update database record
+                draft.chosen_variant = var_key
+                draft.chosen_text = chosen_text
+                draft.state = "PUBLISHED"
+                post_record = PostModel(
+                    draft_id=draft.id,
+                    fb_post_id=post_id,
+                    permalink=permalink,
+                    message=chosen_text,
+                    published_at=datetime.now(timezone.utc),
+                )
+                session.add(post_record)
+                await session.commit()
+
+                logger.info("Scheduler: Daily auto-post published successfully", post_id=post_id, variant=var_key)
+
+                # Notify owner on Telegram
+                if self.bot_app is not None and settings.owner_chat_id:
+                    notify_text = (
+                        f"🚀 *Qoraal Cusub Ayaa Si Toos Ah Facebook Loogu Daabacay!*\n\n"
+                        f"🎯 *Nooca:* Variant {var_key}\n\n"
+                        f"📝 *Qoraalka:*\n{chosen_text}\n\n"
+                        f"🔗 [Ka Eeg Facebook]({permalink})"
+                    )
+                    try:
+                        await self.bot_app.bot.send_message(
+                            chat_id=settings.owner_chat_id,
+                            text=notify_text,
+                            parse_mode=ParseMode.MARKDOWN,
+                        )
+                    except Exception:
+                        await self.bot_app.bot.send_message(
+                            chat_id=settings.owner_chat_id,
+                            text=notify_text,
+                        )
+        except Exception as exc:
+            logger.error("Scheduler: Daily auto-post failed", error=str(exc))
 
     def start(self) -> None:
         """Start the background scheduler."""
