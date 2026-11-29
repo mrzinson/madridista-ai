@@ -92,6 +92,26 @@ async def app_loop() -> None:
     scheduler = MadridistaScheduler(bot_app=bot_app)
     scheduler.start()
 
+    # Start FastAPI Dashboard / Telegram Mini App web server
+    import uvicorn
+    from app.dashboard.server import dashboard_app
+
+    uvi_config = uvicorn.Config(
+        app=dashboard_app,
+        host=settings.dashboard_host,
+        port=settings.dashboard_port,
+        log_level="warning",
+        access_log=False,
+    )
+    uvi_server = uvicorn.Server(uvi_config)
+    dashboard_task = asyncio.create_task(uvi_server.serve())
+    logger.info(
+        "Telegram Mini App Dashboard web server running",
+        host=settings.dashboard_host,
+        port=settings.dashboard_port,
+        public_url=settings.dashboard_public_url,
+    )
+
     stop_event = asyncio.Event()
 
     def _handle_signal() -> None:
@@ -112,6 +132,12 @@ async def app_loop() -> None:
     except (asyncio.CancelledError, KeyboardInterrupt):
         logger.info("Shutdown initiated by user/process.")
     finally:
+        logger.info("Stopping dashboard server...")
+        uvi_server.should_exit = True
+        try:
+            await asyncio.wait_for(dashboard_task, timeout=3.0)
+        except Exception:
+            pass
         logger.info("Stopping scheduler...")
         scheduler.shutdown()
         if bot_app is not None:

@@ -374,6 +374,89 @@ class FacebookClient:
             self._handle_error_response(resp)
         return resp.json().get("data", [])
 
+    async def get_page_overview(self) -> dict[str, Any]:
+        """Fetch general page info including follower count and page likes."""
+        if self.dry_run or not self.is_configured():
+            return {
+                "id": self.page_id or "122095058955571999",
+                "name": "Madridista AI",
+                "followers_count": 1420,
+                "fan_count": 1390,
+                "link": f"https://www.facebook.com/{self.page_id or 'MadridistaAI'}",
+            }
+
+        client = await self._get_client()
+        url = f"{self.base_url}/{self.page_id}"
+        params = {
+            "fields": "id,name,followers_count,fan_count,link",
+            "access_token": self.page_access_token,
+        }
+        try:
+            resp = await client.get(url, params=params)
+            if resp.status_code == 200:
+                return resp.json()
+        except Exception as exc:
+            logger.warning("Failed to fetch page overview from Facebook", error=str(exc))
+        return {
+            "id": self.page_id,
+            "name": "Madridista AI",
+            "followers_count": 0,
+            "fan_count": 0,
+            "link": f"https://www.facebook.com/{self.page_id}",
+        }
+
+    async def get_recent_posts_insights(self, limit: int = 8) -> list[dict[str, Any]]:
+        """Fetch recent posts with reactions, comments, and shares metrics."""
+        if self.dry_run or not self.is_configured():
+            return [
+                {
+                    "id": "sim_1",
+                    "message": "Real Madrid take: Bellingham and Mbappé are dominating Europe! 👑",
+                    "created_time": "2026-11-29T14:30:00+0000",
+                    "permalink_url": "https://facebook.com",
+                    "reactions_count": 128,
+                    "comments_count": 34,
+                    "shares_count": 12,
+                },
+                {
+                    "id": "sim_2",
+                    "message": "Oracle Prediction for the upcoming La Liga clash. Drop your score! 👇",
+                    "created_time": "2026-11-28T18:30:00+0000",
+                    "permalink_url": "https://facebook.com",
+                    "reactions_count": 89,
+                    "comments_count": 47,
+                    "shares_count": 5,
+                },
+            ]
+
+        client = await self._get_client()
+        url = f"{self.base_url}/{self.page_id}/feed"
+        params = {
+            "fields": "id,message,created_time,permalink_url,shares,reactions.summary(total_count),comments.summary(total_count)",
+            "limit": limit,
+            "access_token": self.page_access_token,
+        }
+        try:
+            resp = await client.get(url, params=params)
+            if resp.status_code >= 400:
+                self._handle_error_response(resp)
+            raw_data = resp.json().get("data", [])
+            results = []
+            for item in raw_data:
+                results.append({
+                    "id": item.get("id"),
+                    "message": item.get("message", ""),
+                    "created_time": item.get("created_time"),
+                    "permalink_url": item.get("permalink_url") or f"https://facebook.com/{item.get('id')}",
+                    "reactions_count": item.get("reactions", {}).get("summary", {}).get("total_count", 0),
+                    "comments_count": item.get("comments", {}).get("summary", {}).get("total_count", 0),
+                    "shares_count": item.get("shares", {}).get("count", 0),
+                })
+            return results
+        except Exception as exc:
+            logger.warning("Failed to fetch posts insights from Facebook", error=str(exc))
+            return []
+
     async def get_post_permalink(self, fb_post_id: str) -> str:
         """Fetch canonical permalink for a published post."""
         if not fb_post_id or self.dry_run or not self.is_configured():

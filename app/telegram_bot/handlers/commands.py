@@ -10,7 +10,7 @@ import json
 from datetime import datetime, timezone
 
 from sqlalchemy import func, select
-from telegram import Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
 from telegram.constants import ParseMode
 from telegram.ext import ContextTypes
 
@@ -47,13 +47,66 @@ async def _get_db_settings(session) -> SettingsModel:  # type: ignore[no-untyped
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     loc = _locale(context)
     msg_text = t("welcome", loc) + "\n\n" + t("command_list", loc)
+    dash_url = settings.dashboard_public_url.rstrip("/")
+    keyboard = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                text="📱 Fur Dashboard App (Open App)",
+                web_app=WebAppInfo(url=dash_url),
+            )
+        ]
+    ])
     try:
         await update.message.reply_text(  # type: ignore[union-attr]
             msg_text,
+            reply_markup=keyboard,
             parse_mode=ParseMode.MARKDOWN,
         )
     except Exception:
-        await update.message.reply_text(msg_text)  # type: ignore[union-attr]
+        await update.message.reply_text(msg_text, reply_markup=keyboard)  # type: ignore[union-attr]
+
+
+async def cmd_dashboard(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Send an interactive Telegram Mini App button to open the visual dashboard."""
+    loc = _locale(context)
+    dash_url = settings.dashboard_public_url.rstrip("/")
+
+    keyboard = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                text="📱 Fur Dashboard App (Open App)",
+                web_app=WebAppInfo(url=dash_url),
+            )
+        ]
+    ])
+
+    text = (
+        "👑 *MADRIDISTA AI — LIVE CONTROL DASHBOARD*\n\n"
+        "Guji badhanka hoose ee *'Fur Dashboard App'* si aad ugu dhex furto Telegram-ka App-ka rasmiga ah:\n\n"
+        "📈 *Waxaad ku arki doontaa:*\n"
+        "• Followers-ka iyo Page Likes-ka tooska ah\n"
+        "• Post kasta Reactions-ka, Comments-ka iyo Shares-ka uu helay\n"
+        "• Badhanno degdeg ah oo aad post ku ridi karto ama bot-ka ku hakin karto\n"
+        "• Chart-ka falanqaynta todobaadlaha ah"
+        if loc == "so"
+        else
+        "👑 *MADRIDISTA AI — LIVE CONTROL DASHBOARD*\n\n"
+        "Click the button below to launch the Telegram Mini App dashboard:\n\n"
+        "📈 *Live Features:*\n"
+        "• Real-time Facebook followers & likes\n"
+        "• Live post reactions, comments & shares pulse\n"
+        "• Instant actions: Post now, breaking news, comment check\n"
+        "• Performance charts"
+    )
+
+    try:
+        await update.message.reply_text(  # type: ignore[union-attr]
+            text,
+            reply_markup=keyboard,
+            parse_mode=ParseMode.MARKDOWN,
+        )
+    except Exception:
+        await update.message.reply_text(text, reply_markup=keyboard)  # type: ignore[union-attr]
 
 
 async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Madridista AI — Control Center</title>
+  <!-- Telegram WebApp JS SDK -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            royal: {
+              900: '#070D1F',
+              800: '#0B132B',
+              700: '#141F3C',
+              600: '#1C2B52',
+            },
+            gold: {
+              400: '#F5C74E',
+              500: '#EBB22A',
+              600: '#C99317',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #070D1F;
+      color: #E2E8F0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .gold-gradient {
+      background: linear-gradient(135deg, #F5C74E 0%, #EBB22A 100%);
+    }
+    .gold-border {
+      border-color: rgba(235, 178, 42, 0.35);
+    }
+    .card-surface {
+      background: rgba(20, 31, 60, 0.75);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+    /* Hide scrollbar */
+    ::-webkit-scrollbar {
+      display: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-10 select-none">
+
+  <!-- Top Fixed Bar -->
+  <header class="sticky top-0 z-50 card-surface border-b border-royal-600/50 px-4 py-3 flex items-center justify-between">
+    <div class="flex items-center space-x-2.5">
+      <div class="w-9 h-9 rounded-xl gold-gradient flex items-center justify-center shadow-lg shadow-gold-500/20 text-royal-900 font-extrabold text-lg">
+        👑
+      </div>
+      <div>
+        <h1 class="text-sm font-bold tracking-tight text-white flex items-center gap-1.5">
+          MADRIDISTA AI
+          <span class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        </h1>
+        <p class="text-[10px] text-gray-400">By Hamze Zinson (@hamzezinson1)</p>
+      </div>
+    </div>
+    <button onclick="fetchStats()" id="btn-refresh" class="p-2 rounded-lg bg-royal-700 hover:bg-royal-600 text-gold-400 transition active:scale-95 text-xs font-semibold flex items-center gap-1">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+      Refresh
+    </button>
+  </header>
+
+  <main class="px-4 pt-4 space-y-4 max-w-lg mx-auto">
+
+    <!-- Hero Status Card -->
+    <div class="card-surface rounded-2xl p-4 border gold-border shadow-xl relative overflow-hidden">
+      <div class="absolute -right-6 -bottom-6 w-24 h-24 bg-gold-500/10 rounded-full blur-2xl pointer-events-none"></div>
+      <div class="flex items-start justify-between">
+        <div>
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-gold-400">Page Identity</span>
+          <h2 id="page-name" class="text-xl font-black text-white mt-0.5">Madridista AI</h2>
+          <a id="page-link" href="#" target="_blank" class="text-xs text-sky-400 hover:underline flex items-center gap-1 mt-1">
+            Facebook Page Profile
+            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
+          </a>
+        </div>
+        <div class="text-right">
+          <span id="system-badge" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+            AUTONOMOUS 24/7
+          </span>
+          <p class="text-[10px] text-gray-400 mt-1.5">30s Comment Poller ⚡</p>
+        </div>
+      </div>
+
+      <!-- Quick Metrics Grid -->
+      <div class="grid grid-cols-2 gap-2.5 mt-4 pt-3 border-t border-royal-600/40">
+        <div class="bg-royal-800/80 rounded-xl p-3 border border-royal-600/30">
+          <p class="text-[11px] text-gray-400 font-medium">Page Followers</p>
+          <p id="stat-followers" class="text-xl font-black text-white mt-0.5">---</p>
+          <span class="text-[9px] text-emerald-400 font-semibold">Live Facebook count</span>
+        </div>
+        <div class="bg-royal-800/80 rounded-xl p-3 border border-royal-600/30">
+          <p class="text-[11px] text-gray-400 font-medium">AI Auto-Replies</p>
+          <p id="stat-replies" class="text-xl font-black text-gold-400 mt-0.5">---</p>
+          <span class="text-[9px] text-gold-400/80 font-semibold">100% savage banter</span>
+        </div>
+        <div class="bg-royal-800/80 rounded-xl p-3 border border-royal-600/30">
+          <p class="text-[11px] text-gray-400 font-medium">Posts Published</p>
+          <p id="stat-posts" class="text-xl font-black text-white mt-0.5">---</p>
+          <span class="text-[9px] text-sky-400 font-semibold">Feed + Stories</span>
+        </div>
+        <div class="bg-royal-800/80 rounded-xl p-3 border border-royal-600/30">
+          <p class="text-[11px] text-gray-400 font-medium">Recent Reactions</p>
+          <p id="stat-reactions" class="text-xl font-black text-pink-400 mt-0.5">---</p>
+          <span class="text-[9px] text-pink-400/80 font-semibold">Likes, Love & Haha</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Remote Control Actions -->
+    <div class="space-y-2">
+      <div class="flex items-center justify-between px-1">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-gray-300">Quick Command Actions</h3>
+        <span class="text-[10px] text-gold-400">Instant Execution</span>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="triggerAction('post_now')" class="p-3 bg-gradient-to-r from-gold-500 to-amber-600 rounded-xl text-royal-900 font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition">
+          🚀 Post Now + Story
+        </button>
+        <button onclick="triggerAction('check_news')" class="p-3 bg-royal-700 hover:bg-royal-600 border border-royal-600/50 rounded-xl text-white font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition">
+          📰 Breaking News
+        </button>
+        <button onclick="triggerAction('check_comments')" class="p-3 bg-royal-700 hover:bg-royal-600 border border-royal-600/50 rounded-xl text-white font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition">
+          💬 Check Comments
+        </button>
+        <button id="btn-toggle-pause" onclick="triggerAction('toggle_pause')" class="p-3 bg-royal-700 hover:bg-royal-600 border border-royal-600/50 rounded-xl text-white font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition">
+          ⏸️ Pause Bot
+        </button>
+      </div>
+    </div>
+
+    <!-- Engagement Analytics Chart -->
+    <div class="card-surface rounded-2xl p-4 border border-royal-600/40">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h3 class="text-sm font-bold text-white">Recent Engagement Pulse</h3>
+          <p class="text-[10px] text-gray-400">Reactions & Comments per post</p>
+        </div>
+        <span class="text-xs text-gold-400 font-semibold">Live</span>
+      </div>
+      <div class="h-44 w-full">
+        <canvas id="engagementChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Live Recent Posts Feed -->
+    <div class="space-y-2">
+      <div class="flex items-center justify-between px-1">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-gray-300">Recent Facebook Posts</h3>
+        <span id="posts-count-badge" class="text-[10px] text-gray-400">Showing latest</span>
+      </div>
+      <div id="posts-container" class="space-y-2.5">
+        <!-- Rendered dynamically -->
+        <div class="card-surface rounded-xl p-3 text-center text-xs text-gray-400 py-6">
+          Loading posts...
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      try {
+        tg.setHeaderColor('#070D1F');
+        tg.setBackgroundColor('#070D1F');
+      } catch (e) {}
+    }
+
+    let chartInstance = null;
+
+    function haptic(style = 'light') {
+      if (tg?.HapticFeedback) {
+        tg.HapticFeedback.impactOccurred(style);
+      }
+    }
+
+    async function fetchStats() {
+      haptic('light');
+      const btn = document.getElementById('btn-refresh');
+      btn.classList.add('opacity-50', 'animate-spin');
+
+      try {
+        const res = await fetch('/api/stats');
+        const data = await res.json();
+
+        // Update Page Info
+        document.getElementById('page-name').textContent = data.page.name || 'Madridista AI';
+        document.getElementById('page-link').href = data.page.link || '#';
+
+        // Update Stats
+        document.getElementById('stat-followers').textContent = Number(data.page.followers || 0).toLocaleString();
+        document.getElementById('stat-replies').textContent = Number(data.metrics.total_ai_replies || 0).toLocaleString();
+        document.getElementById('stat-posts').textContent = Number(data.metrics.total_posts_published || 0).toLocaleString();
+        document.getElementById('stat-reactions').textContent = Number(data.metrics.recent_reactions || 0).toLocaleString();
+
+        // Pause button
+        const pauseBtn = document.getElementById('btn-toggle-pause');
+        if (data.system.paused) {
+          pauseBtn.innerHTML = '▶️ Resume Bot';
+          pauseBtn.classList.add('text-amber-400');
+        } else {
+          pauseBtn.innerHTML = '⏸️ Pause Bot';
+          pauseBtn.classList.remove('text-amber-400');
+        }
+
+        // Render Posts
+        renderPosts(data.recent_posts || []);
+
+        // Render Chart
+        renderChart(data.recent_posts || []);
+
+      } catch (err) {
+        console.error('Failed to fetch dashboard stats:', err);
+      } finally {
+        btn.classList.remove('opacity-50', 'animate-spin');
+      }
+    }
+
+    function renderPosts(posts) {
+      const container = document.getElementById('posts-container');
+      if (!posts || posts.length === 0) {
+        container.innerHTML = `
+          <div class="card-surface rounded-xl p-4 text-center text-xs text-gray-400">
+            No published posts found yet. Click <strong>Post Now</strong> to create one!
+          </div>`;
+        return;
+      }
+
+      container.innerHTML = posts.map(p => {
+        const text = p.message ? p.message.substring(0, 140) + (p.message.length > 140 ? '...' : '') : 'Visual Card Post';
+        return `
+          <div class="card-surface rounded-xl p-3.5 border border-royal-600/30 hover:border-gold-500/30 transition">
+            <p class="text-xs text-gray-200 leading-relaxed font-medium">${escapeHtml(text)}</p>
+            <div class="flex items-center justify-between mt-3 pt-2.5 border-t border-royal-600/30 text-[11px]">
+              <div class="flex items-center gap-3 text-gray-300">
+                <span class="flex items-center gap-1 text-pink-400 font-semibold">
+                  👍 ${p.reactions_count || 0}
+                </span>
+                <span class="flex items-center gap-1 text-sky-400 font-semibold">
+                  💬 ${p.comments_count || 0}
+                </span>
+                <span class="flex items-center gap-1 text-gold-400 font-semibold">
+                  🔁 ${p.shares_count || 0}
+                </span>
+              </div>
+              <a href="${p.permalink_url || '#'}" target="_blank" class="text-gold-400 hover:text-white font-medium flex items-center gap-0.5">
+                View ↗
+              </a>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderChart(posts) {
+      const ctx = document.getElementById('engagementChart').getContext('2d');
+      const reversed = [...posts].reverse();
+      const labels = reversed.map((_, i) => `#${i + 1}`);
+      const reactions = reversed.map(p => p.reactions_count || 0);
+      const comments = reversed.map(p => p.comments_count || 0);
+
+      if (chartInstance) {
+        chartInstance.destroy();
+      }
+
+      chartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: [
+            {
+              label: 'Reactions',
+              data: reactions,
+              backgroundColor: '#EBB22A',
+              borderRadius: 6,
+            },
+            {
+              label: 'Comments',
+              data: comments,
+              backgroundColor: '#38BDF8',
+              borderRadius: 6,
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'top',
+              labels: { boxWidth: 12, color: '#94A3B8', font: { size: 10 } }
+            }
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: { color: '#64748B', font: { size: 10 } }
+            },
+            y: {
+              grid: { color: 'rgba(255, 255, 255, 0.05)' },
+              ticks: { color: '#64748B', font: { size: 10 } }
+            }
+          }
+        }
+      });
+    }
+
+    async function triggerAction(actionName) {
+      haptic('medium');
+      if (tg?.showConfirm) {
+        tg.showConfirm(`Confirm: Execute ${actionName.replace('_', ' ').toUpperCase()}?`, async (confirmed) => {
+          if (confirmed) await doAction(actionName);
+        });
+      } else {
+        await doAction(actionName);
+      }
+    }
+
+    async function doAction(actionName) {
+      try {
+        const res = await fetch(`/api/action/${actionName}`, { method: 'POST' });
+        const result = await res.json();
+        if (result.success) {
+          if (tg?.showAlert) {
+            tg.showAlert(`✅ ${result.message || 'Action executed successfully!'}`);
+          } else {
+            alert(`✅ ${result.message || 'Action executed!'}`);
+          }
+          fetchStats();
+        } else {
+          alert(`❌ Failed: ${result.error || 'Unknown error'}`);
+        }
+      } catch (err) {
+        alert(`❌ Network error: ${err.message}`);
+      }
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    // Auto-fetch on load
+    window.addEventListener('DOMContentLoaded', fetchStats);
+  </script>
+</body>
+</html>

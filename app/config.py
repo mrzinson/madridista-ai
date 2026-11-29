@@ -105,6 +105,11 @@ class Settings(BaseSettings):
     data_dir: Path = Field(default=Path("data"), alias="DATA_DIR")
     media_dir: Path = Field(default=Path("data/media"), alias="MEDIA_DIR")
 
+    # Dashboard / Telegram Mini App
+    dashboard_host: str = Field(default="0.0.0.0", alias="DASHBOARD_HOST")
+    dashboard_port: int = Field(default=8080, alias="DASHBOARD_PORT")
+    dashboard_public_url: str = Field(default="http://localhost:8080", alias="DASHBOARD_PUBLIC_URL")
+
     # YAML configurations
     team: TeamConfig = Field(default_factory=TeamConfig)
     competitions: CompetitionsConfig = Field(default_factory=CompetitionsConfig)
