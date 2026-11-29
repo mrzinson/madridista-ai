@@ -297,3 +297,19 @@ async def test_cb_post_now_live_mode_integration(test_session, monkeypatch):
     assert post.message == "Live win 3-0! 🤍"
     update.callback_query.message.reply_text.assert_awaited()
 
+
+@pytest.mark.asyncio
+async def test_facebook_publish_story_dry_run():
+    """Test publish_story in DRY_RUN mode."""
+    client = FacebookClient(page_id="test_page", page_access_token="test_tok", dry_run=True)
+    tmp_img = Path("data/media/test_story_dummy.jpg")
+    tmp_img.parent.mkdir(parents=True, exist_ok=True)
+    tmp_img.write_bytes(b"\xff\xd8\xff\xe0\x00\x10JFIF")
+    try:
+        res = await client.publish_story(tmp_img)
+        assert res["success"] is True
+        assert "sim_story_" in res["post_id"]
+    finally:
+        if tmp_img.exists():
+            tmp_img.unlink()
+

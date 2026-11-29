@@ -454,6 +454,12 @@ class MadridistaScheduler:
                 if card_img and Path(card_img).exists():
                     pub_res = await fb.publish_photo(caption=chosen_text, image_path=card_img)
                     media_path = str(card_img)
+                    # Automatically publish to Facebook Story
+                    try:
+                        await fb.publish_story(image_path=card_img)
+                        logger.info("Daily auto-post also published to Facebook Story")
+                    except Exception as story_err:
+                        logger.warning("Daily auto-post Facebook Story failed", error=str(story_err))
                 else:
                     pub_res = await fb.publish_text(message=chosen_text)
                     media_path = None

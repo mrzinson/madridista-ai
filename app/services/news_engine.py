@@ -219,10 +219,15 @@ class NewsEngine:
             except Exception as img_err:
                 logger.warning("Failed to generate quote card for news, falling back to text", error=str(img_err))
 
-        # 3. Publish to Facebook
+        # 3. Publish to Facebook (Feed and Story)
         if card_img and Path(card_img).exists():
             pub_res = await self.fb.publish_photo(caption=reaction_text, image_path=card_img)
             media_path = str(card_img)
+            try:
+                await self.fb.publish_story(image_path=card_img)
+                logger.info("News breaking post also published to Facebook Story")
+            except Exception as story_err:
+                logger.warning("Failed to publish news post to Facebook Story", error=str(story_err))
         else:
             pub_res = await self.fb.publish_text(message=reaction_text)
             media_path = None

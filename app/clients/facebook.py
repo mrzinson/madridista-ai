@@ -204,6 +204,78 @@ class FacebookClient:
         return res_data
 
     # ─────────────────────────────────────────────────────────
+    # Publish Page Story & Instagram Integration
+    # ─────────────────────────────────────────────────────────
+
+    async def publish_story(self, image_path: Path | str) -> dict[str, Any]:
+        """Publish a photo directly to the Facebook Page Story.
+
+        Uploads as an unpublished photo first, then creates a photo_story.
+        """
+        path = Path(image_path)
+        if not path.exists():
+            raise FileNotFoundError(f"Image not found at path: {path}")
+
+        if self.dry_run or not self.is_configured():
+            sim_id = f"sim_story_{uuid4().hex[:12]}"
+            logger.info("DRY_RUN: Simulated Facebook Page story post", sim_id=sim_id, image_path=str(path))
+            return {"success": True, "post_id": sim_id, "id": sim_id}
+
+        client = await self._get_client()
+        mime_type, _ = mimetypes.guess_type(str(path))
+        mime_type = mime_type or "image/jpeg"
+
+        with open(path, "rb") as f:
+            files = {"source": (path.name, f.read(), mime_type)}
+
+        # Step 1: Upload unpublished photo
+        up_url = f"{self.base_url}/{self.page_id}/photos"
+        up_data = {
+            "published": 0,
+            "access_token": self.page_access_token,
+        }
+        up_resp = await client.post(up_url, data=up_data, files=files)
+        if up_resp.status_code >= 400:
+            self._handle_error_response(up_resp)
+
+        photo_id = up_resp.json().get("id")
+        if not photo_id:
+            raise FacebookError("Failed to obtain photo_id for unpublished story photo")
+
+        # Step 2: Post to photo_stories
+        story_url = f"{self.base_url}/{self.page_id}/photo_stories"
+        story_data = {
+            "photo_id": photo_id,
+            "access_token": self.page_access_token,
+        }
+        story_resp = await client.post(story_url, data=story_data)
+        if story_resp.status_code >= 400:
+            self._handle_error_response(story_resp)
+
+        res_data = story_resp.json()
+        logger.info("Facebook Page Story published successfully", story_post_id=res_data.get("post_id"))
+        return res_data
+
+    async def get_linked_instagram_account(self) -> Optional[str]:
+        """Fetch linked Instagram business account ID if connected to the Page."""
+        if self.dry_run or not self.is_configured():
+            return None
+        client = await self._get_client()
+        url = f"{self.base_url}/{self.page_id}"
+        resp = await client.get(
+            url,
+            params={
+                "fields": "instagram_business_account",
+                "access_token": self.page_access_token,
+            },
+        )
+        if resp.status_code == 200:
+            ig_data = resp.json().get("instagram_business_account")
+            if ig_data and "id" in ig_data:
+                return str(ig_data["id"])
+        return None
+
+    # ─────────────────────────────────────────────────────────
     # Schedule Post (Text or Photo)
     # ─────────────────────────────────────────────────────────
 
