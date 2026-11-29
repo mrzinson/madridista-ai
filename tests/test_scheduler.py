@@ -125,6 +125,7 @@ async def test_can_publish_new_post_daily_cap_and_min_gap(test_session):
 @pytest.mark.asyncio
 async def test_check_and_publish_scheduled_drafts(test_session, monkeypatch):
     """Verify drafts in state=SCHEDULED whose target time has arrived get published."""
+    monkeypatch.setattr("app.config.settings.dry_run", True)
     now = datetime.now(timezone.utc)
 
     # Clean settings & posts to allow publishing

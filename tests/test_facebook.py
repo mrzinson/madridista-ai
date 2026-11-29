@@ -258,6 +258,12 @@ async def test_cb_post_now_live_mode_integration(test_session, monkeypatch):
     mock_fb.publish_text = AsyncMock(
         return_value={"id": "live_fb_123", "permalink_url": "https://facebook.com/posts/live_fb_123"}
     )
+    mock_fb.publish_photo = AsyncMock(
+        return_value={"id": "live_fb_123", "post_id": "live_fb_123", "permalink_url": "https://facebook.com/posts/live_fb_123"}
+    )
+    mock_fb.publish_story = AsyncMock(
+        return_value={"post_id": "live_story_123"}
+    )
     monkeypatch.setattr("app.telegram_bot.handlers.approval.FacebookClient", lambda: mock_fb)
 
     # Insert test draft

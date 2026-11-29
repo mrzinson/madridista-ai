@@ -122,9 +122,25 @@ async def check_and_publish_scheduled_drafts(
         chosen_text = draft.chosen_text or ""
         fb_client = FacebookClient()
 
+        # Generate quote card if no media attached so every post has visual & story
+        media_to_pub = draft.media_path
+        if not media_to_pub or not Path(media_to_pub).exists():
+            try:
+                from app.services.image_branding import generate_branded_quote_card
+                card_file = generate_branded_quote_card(quote_text=chosen_text, headline="MADRIDISTA TAKE")
+                media_to_pub = str(card_file)
+                draft.media_path = media_to_pub
+            except Exception as card_err:
+                logger.warning("Failed to generate quote card on scheduled draft", error=str(card_err))
+
         try:
-            if draft.media_path and Path(draft.media_path).exists():
-                pub_res = await fb_client.publish_photo(caption=chosen_text, image_path=draft.media_path)
+            if media_to_pub and Path(media_to_pub).exists():
+                pub_res = await fb_client.publish_photo(caption=chosen_text, image_path=media_to_pub)
+                try:
+                    await fb_client.publish_story(image_path=media_to_pub)
+                    logger.info("Scheduled draft also published to Facebook Story")
+                except Exception as story_err:
+                    logger.warning("Scheduled draft Facebook Story failed", error=str(story_err))
             else:
                 pub_res = await fb_client.publish_text(message=chosen_text)
         except Exception as exc:
@@ -437,17 +453,16 @@ class MadridistaScheduler:
                     logger.warning("Scheduler: Daily auto-post found empty text, skipping")
                     return
 
-                # Dynamically decide between Text-only or Branded Visual Card (50/50 mix)
+                # Always generate Branded Visual Card with @hamzezinson1 watermark & Facebook Story
                 card_img = None
-                if random.random() < 0.5:
-                    try:
-                        from app.services.image_branding import generate_branded_quote_card
-                        card_img = generate_branded_quote_card(
-                            quote_text=chosen_text,
-                            headline="REAL MADRID TAKE"
-                        )
-                    except Exception as img_err:
-                        logger.warning("Failed to generate quote card, falling back to text", error=str(img_err))
+                try:
+                    from app.services.image_branding import generate_branded_quote_card
+                    card_img = generate_branded_quote_card(
+                        quote_text=chosen_text,
+                        headline="REAL MADRID TAKE"
+                    )
+                except Exception as img_err:
+                    logger.warning("Failed to generate quote card, falling back to text", error=str(img_err))
 
                 # Publish to Facebook Page (Photo or Text)
                 fb = FacebookClient()

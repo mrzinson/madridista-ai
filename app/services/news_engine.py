@@ -207,17 +207,15 @@ class NewsEngine:
             logger.warning("NewsEngine: Generated reaction text was empty, skipping")
             return None
 
-        # 2. 50/50 chance or visual card if headline is punchy
-        import random
+        # 2. Always generate branded visual card with @hamzezinson1 watermark & Story
         card_img: Optional[Path] = None
-        if random.random() < 0.5:
-            try:
-                card_img = generate_branded_quote_card(
-                    quote_text=reaction_text,
-                    headline="BREAKING REPORT",
-                )
-            except Exception as img_err:
-                logger.warning("Failed to generate quote card for news, falling back to text", error=str(img_err))
+        try:
+            card_img = generate_branded_quote_card(
+                quote_text=reaction_text,
+                headline="BREAKING REPORT",
+            )
+        except Exception as img_err:
+            logger.warning("Failed to generate quote card for news, falling back to text", error=str(img_err))
 
         # 3. Publish to Facebook (Feed and Story)
         if card_img and Path(card_img).exists():

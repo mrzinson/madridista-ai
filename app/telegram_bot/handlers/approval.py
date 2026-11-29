@@ -238,9 +238,29 @@ async def cb_post_now(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
         # Publish via FacebookClient (handles DRY_RUN simulation or real API)
         fb_client = FacebookClient()
+
+        # Ensure post has a branded image card & publishes to Facebook Story
+        media_path = draft.media_path
+        if not media_path or not Path(media_path).exists():
+            try:
+                from app.services.image_branding import generate_branded_quote_card
+                card_img = generate_branded_quote_card(
+                    quote_text=chosen_text,
+                    headline="MADRIDISTA TAKE",
+                )
+                media_path = str(card_img)
+                draft.media_path = media_path
+            except Exception as img_err:
+                logger.warning("Failed to generate quote card on approval", error=str(img_err))
+
         try:
-            if draft.media_path and Path(draft.media_path).exists():
-                pub_res = await fb_client.publish_photo(caption=chosen_text, image_path=draft.media_path)
+            if media_path and Path(media_path).exists():
+                pub_res = await fb_client.publish_photo(caption=chosen_text, image_path=media_path)
+                try:
+                    await fb_client.publish_story(image_path=media_path)
+                    logger.info("Published approved post to Facebook Story as well", draft_id=draft_id)
+                except Exception as story_err:
+                    logger.warning("Failed to publish to Facebook Story", error=str(story_err))
             else:
                 pub_res = await fb_client.publish_text(message=chosen_text)
         except Exception as exc:
@@ -257,7 +277,7 @@ async def cb_post_now(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
             fb_post_id=post_id,
             permalink=permalink,
             message=chosen_text,
-            media_path=draft.media_path,
+            media_path=media_path,
             published_at=datetime.now(timezone.utc),
         )
         session.add(post_record)
