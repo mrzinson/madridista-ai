@@ -388,3 +388,46 @@ async def cmd_lang(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(  # type: ignore[union-attr]
         f"✅ Language set to: *{new_locale.upper()}*", parse_mode=ParseMode.MARKDOWN
     )
+
+
+# ──────────────────────────────────────────────
+# /news (Fetch breaking news and publish reaction)
+# ──────────────────────────────────────────────
+
+async def cmd_news(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Owner command to manually trigger breaking news fetch and auto-publish."""
+    loc = _locale(context)
+    waiting_msg = (
+        "🔍 *Waxaan internet-ka ka baarayaa wararkii ugu dambeeyay ee Real Madrid...*"
+        if loc == "so"
+        else "🔍 *Scanning the internet for latest Real Madrid news & rumors...*"
+    )
+    status_msg = await update.message.reply_text(waiting_msg, parse_mode=ParseMode.MARKDOWN)  # type: ignore[union-attr]
+
+    try:
+        from app.services.news_engine import NewsEngine
+        engine = NewsEngine()
+        async with get_session() as session:
+            post_rec = await engine.process_and_publish_next_breaking_story(
+                session, bot_app=context.application
+            )
+
+        if post_rec:
+            done_msg = (
+                f"✅ *War cusub ayaa la helay waana la daabacay!*\n\n"
+                f"🔗 [Ka Eeg Facebook]({post_rec.permalink})"
+                if loc == "so"
+                else f"✅ *Breaking news post published successfully!*\n\n🔗 [View on Facebook]({post_rec.permalink})"
+            )
+            await status_msg.edit_text(done_msg, parse_mode=ParseMode.MARKDOWN)
+        else:
+            no_news_msg = (
+                "ℹ️ *Wax war cusub ah oo aan horey looga hadlin hadda lama helin.*"
+                if loc == "so"
+                else "ℹ️ *No new uncovered breaking stories found at the moment.*"
+            )
+            await status_msg.edit_text(no_news_msg, parse_mode=ParseMode.MARKDOWN)
+    except Exception as exc:
+        logger.error("Error in cmd_news", error=str(exc))
+        err_msg = f"❌ Khalad ayaa dhacay: {str(exc)}" if loc == "so" else f"❌ Error: {str(exc)}"
+        await status_msg.edit_text(err_msg)

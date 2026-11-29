@@ -337,6 +337,15 @@ class MadridistaScheduler:
             replace_existing=True,
         )
 
+        # 8. Real Madrid Viral News & Rumors Checker: every 3 hours
+        self.scheduler.add_job(
+            self._job_check_viral_news,
+            trigger=IntervalTrigger(hours=3),
+            id="viral_news_check",
+            name="Check breaking Real Madrid news and publish reaction",
+            replace_existing=True,
+        )
+
     async def _job_sync_matches(self) -> None:
         logger.info("Scheduler: Running match sync job")
         try:
@@ -501,6 +510,23 @@ class MadridistaScheduler:
                         )
         except Exception as exc:
             logger.error("Scheduler: Daily auto-post failed", error=str(exc))
+
+    async def _job_check_viral_news(self) -> None:
+        """Periodic check for breaking Real Madrid news/rumors and auto-publish reactions."""
+        logger.info("Scheduler: Running viral news check job")
+        try:
+            async with get_session() as session:
+                sett_res = await session.execute(select(SettingsModel).where(SettingsModel.id == 1))
+                settings_rec = sett_res.scalars().first()
+                if settings_rec and (settings_rec.killed or settings_rec.paused):
+                    logger.info("Scheduler: Viral news check skipped (bot killed or paused)")
+                    return
+
+                from app.services.news_engine import NewsEngine
+                engine = NewsEngine()
+                await engine.process_and_publish_next_breaking_story(session, bot_app=self.bot_app)
+        except Exception as exc:
+            logger.error("Scheduler: Viral news check failed", error=str(exc))
 
     def start(self) -> None:
         """Start the background scheduler."""
