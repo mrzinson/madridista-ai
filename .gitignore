@@ -27,6 +27,7 @@ wheels/
 data/
 *.db
 *.sqlite3
+*.exe
 
 # IDE
 .idea/
