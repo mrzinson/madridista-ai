@@ -85,7 +85,7 @@ def apply_watermark(
         font_sub = _get_font(max(10, int(badge_font_size * 0.65)), bold=False)
 
         main_text = brand_text.upper()
-        sub_text = "HALA MADRID 👑"
+        sub_text = "HALA MADRID 👑  @hamzezinson1"
 
         # Measure text using textbbox
         main_bbox = draw.textbbox((0, 0), main_text, font=font_main)
@@ -216,7 +216,7 @@ def generate_branded_quote_card(
     font_foot_brand = _get_font(28, bold=True)
     font_foot_sub = _get_font(18, bold=False)
 
-    draw.text((margin + 40, foot_y), "MADRIDISTA AI", font=font_foot_brand, fill=COLOR_WHITE)
+    draw.text((margin + 40, foot_y), "MADRIDISTA AI  |  @hamzezinson1", font=font_foot_brand, fill=COLOR_WHITE)
     draw.text((margin + 40, foot_y + 35), "Follow for daily banter, debates & news 🤍", font=font_foot_sub, fill=COLOR_GOLD)
 
     img.save(dest_path, format="JPEG", quality=95)
