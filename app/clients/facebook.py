@@ -319,21 +319,30 @@ class FacebookClient:
         return f"https://www.facebook.com/{fb_post_id}"
 
     async def get_comments(self, post_id: str, limit: int = 25) -> list[dict[str, Any]]:
-        """Fetch top-level comments on a post."""
+        """Fetch top-level comments and nested comment threads on a post."""
         if self.dry_run or not self.is_configured():
             return []
 
         client = await self._get_client()
         url = f"{self.base_url}/{post_id}/comments"
         params = {
-            "fields": "id,from,message,created_time",
+            "fields": "id,from,message,created_time,comments{id,from,message,created_time}",
             "limit": limit,
             "access_token": self.page_access_token,
         }
         resp = await client.get(url, params=params)
         if resp.status_code >= 400:
             self._handle_error_response(resp)
-        return resp.json().get("data", [])
+        data = resp.json().get("data", [])
+
+        # Include nested reply comments so back-and-forth debates can continue
+        results: list[dict[str, Any]] = []
+        for item in data:
+            results.append(item)
+            nested = item.get("comments", {}).get("data", [])
+            for n in nested:
+                results.append(n)
+        return results
 
     async def reply_to_comment(self, comment_id: str, message: str) -> dict[str, Any]:
         """Post a reply to a comment."""

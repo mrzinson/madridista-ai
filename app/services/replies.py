@@ -32,7 +32,8 @@ class RepliesService:
         gemini_client: Optional[GeminiClient] = None,
     ) -> None:
         self.fb = facebook_client or FacebookClient()
-        self.gemini = gemini_client or GeminiClient()
+        comments_key = settings.gemini_comments_api_key or settings.gemini_api_key
+        self.gemini = gemini_client or GeminiClient(api_key=comments_key)
 
     async def poll_comments_for_post(
         self, session: AsyncSession, post: PostModel
@@ -52,6 +53,11 @@ class RepliesService:
         for c_data in raw_comments:
             fb_c_id = str(c_data.get("id", "")).strip()
             if not fb_c_id:
+                continue
+
+            # Skip comments created by the bot/page itself
+            from_id = str(c_data.get("from", {}).get("id", "")).strip()
+            if from_id and from_id == self.fb.page_id:
                 continue
 
             # Idempotency: skip if already seen
@@ -130,6 +136,19 @@ class RepliesService:
                 reply_text=reply_text,
                 state="PENDING_APPROVAL",
             )
+
+            # Auto-reply mode: post immediately without waiting for owner approval
+            if settings.auto_reply_mode:
+                try:
+                    fb_res = await self.fb.reply_to_comment(fb_c_id, reply_text)
+                    reply.fb_reply_id = fb_res.get("id")
+                    reply.state = "PUBLISHED"
+                    comment.is_replied = True
+                    logger.info("Auto-reply published to Facebook", fb_c_id=fb_c_id, reply_id=reply.fb_reply_id)
+                except Exception as auto_err:
+                    logger.error("Auto-reply Facebook publish failed", error=str(auto_err))
+                    reply.state = "PENDING_APPROVAL"
+
             session.add(reply)
             created_replies.append(reply)
 
@@ -164,7 +183,7 @@ async def send_reply_draft_to_owner(
     owner_chat_id: int,
     locale: str = "so",
 ) -> None:
-    """Send a pending comment reply draft to the owner for approval."""
+    """Send a comment reply notification or approval prompt to the owner."""
     res = await session.execute(
         select(ReplyModel).where(ReplyModel.id == reply_id)
     )
@@ -179,6 +198,39 @@ async def send_reply_draft_to_owner(
     if not comment:
         return
 
+    # If auto-replied already, send a clean informative notification (no action buttons needed)
+    if reply.state == "PUBLISHED":
+        header = (
+            "⚡ *Faallo Cusub Ayaa Si Toos Ah Loogu Jawaabay!*"
+            if locale == "so"
+            else "⚡ *New Facebook Comment Automatically Replied!*"
+        )
+        cat_label = "Qeybta" if locale == "so" else "Category"
+        user_label = "Qofka" if locale == "so" else "User"
+        said_label = "Wuxuu Qoray" if locale == "so" else "Comment"
+        rep_label = "Jawaabta Madridista AI" if locale == "so" else "Madridista AI Reply"
+
+        text = (
+            f"{header}\n\n"
+            f"👤 *{user_label}:* {comment.author_id}\n"
+            f"🏷 *{cat_label}:* {comment.classification or 'general'}\n\n"
+            f"💬 *{said_label}:*\n_{comment.message}_\n\n"
+            f"👑 *{rep_label}:*\n{reply.reply_text}"
+        )
+        try:
+            await app.bot.send_message(
+                chat_id=owner_chat_id,
+                text=text,
+                parse_mode=ParseMode.MARKDOWN,
+            )
+        except Exception:
+            await app.bot.send_message(
+                chat_id=owner_chat_id,
+                text=text,
+            )
+        return
+
+    # Manual approval mode
     text = (
         f"{t('reply_header', locale)}\n\n"
         f"{t('reply_author', locale, author=comment.author_id)}\n"
@@ -189,9 +241,16 @@ async def send_reply_draft_to_owner(
 
     keyboard = reply_approval_keyboard(reply_id)
 
-    await app.bot.send_message(
-        chat_id=owner_chat_id,
-        text=text,
-        parse_mode=ParseMode.MARKDOWN,
-        reply_markup=keyboard,
-    )
+    try:
+        await app.bot.send_message(
+            chat_id=owner_chat_id,
+            text=text,
+            parse_mode=ParseMode.MARKDOWN,
+            reply_markup=keyboard,
+        )
+    except Exception:
+        await app.bot.send_message(
+            chat_id=owner_chat_id,
+            text=text,
+            reply_markup=keyboard,
+        )

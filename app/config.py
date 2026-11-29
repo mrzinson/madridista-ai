@@ -80,9 +80,11 @@ class Settings(BaseSettings):
 
     # Google Gemini API
     gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
-    gemini_model: str = Field(default="gemini-2.5-flash", alias="GEMINI_MODEL")
+    gemini_comments_api_key: Optional[str] = Field(default=None, alias="GEMINI_COMMENTS_API_KEY")
+    gemini_model: str = Field(default="gemini-3.5-flash-lite", alias="GEMINI_MODEL")
     enable_grounding: bool = Field(default=False, alias="ENABLE_GROUNDING")
     gemini_max_calls_per_day: int = Field(default=50, alias="GEMINI_MAX_CALLS_PER_DAY")
+    auto_reply_mode: bool = Field(default=False, alias="AUTO_REPLY_MODE")
 
     # football-data.org v4
     football_data_api_key: str = Field(default="", alias="FOOTBALL_DATA_API_KEY")
