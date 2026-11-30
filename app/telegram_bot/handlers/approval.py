@@ -239,27 +239,39 @@ async def cb_post_now(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         # Publish via FacebookClient (handles DRY_RUN simulation or real API)
         fb_client = FacebookClient()
 
-        # Feed: TEXT ONLY. Generate branded card for Story ONLY.
-        card_img_for_story = None
-        try:
-            from app.services.image_branding import generate_branded_quote_card
-            card_img_for_story = generate_branded_quote_card(
-                quote_text=chosen_text,
-                headline="MADRIDISTA TAKE",
-            )
-        except Exception as img_err:
-            logger.warning("Failed to generate quote card on approval", error=str(img_err))
+        # Check if draft has an explicit user-uploaded or attached photo
+        has_user_photo = bool(draft.media_path and Path(draft.media_path).exists())
 
         try:
-            # Feed post is always text-only
-            pub_res = await fb_client.publish_text(message=chosen_text)
-            # Story gets the branded image
-            if card_img_for_story and Path(card_img_for_story).exists():
+            if has_user_photo:
+                # User-uploaded photo/meme: publish watermarked photo to Feed AND Story!
+                pub_res = await fb_client.publish_photo(caption=chosen_text, image_path=draft.media_path)
                 try:
-                    await fb_client.publish_story(image_path=card_img_for_story)
-                    logger.info("Published approved post branded image to Facebook Story", draft_id=draft_id)
+                    await fb_client.publish_story(image_path=draft.media_path)
+                    logger.info("Published approved user photo to Facebook Story as well", draft_id=draft_id)
                 except Exception as story_err:
-                    logger.warning("Failed to publish approved post to Facebook Story", error=str(story_err))
+                    logger.warning("Failed to publish approved photo to Facebook Story", error=str(story_err))
+                media_path_to_save = draft.media_path
+            else:
+                # Text-only draft: Feed gets text only, Story gets generated quote card
+                card_img_for_story = None
+                try:
+                    from app.services.image_branding import generate_branded_quote_card
+                    card_img_for_story = generate_branded_quote_card(
+                        quote_text=chosen_text,
+                        headline="MADRIDISTA TAKE",
+                    )
+                except Exception as img_err:
+                    logger.warning("Failed to generate quote card on approval", error=str(img_err))
+
+                pub_res = await fb_client.publish_text(message=chosen_text)
+                if card_img_for_story and Path(card_img_for_story).exists():
+                    try:
+                        await fb_client.publish_story(image_path=card_img_for_story)
+                        logger.info("Published approved post branded image to Facebook Story", draft_id=draft_id)
+                    except Exception as story_err:
+                        logger.warning("Failed to publish approved post to Facebook Story", error=str(story_err))
+                media_path_to_save = None
         except Exception as exc:
             logger.error("Failed to publish post to Facebook", draft_id=draft_id, error=str(exc))
             await query.message.reply_text(f"❌ Facebook publish error: {exc}")  # type: ignore[union-attr]
@@ -268,13 +280,13 @@ async def cb_post_now(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         post_id = str(pub_res.get("id") or pub_res.get("post_id") or f"fb_{draft_id}")
         permalink = pub_res.get("permalink_url") or f"https://www.facebook.com/{post_id}"
 
-        # Record post in posts table (feed post is text-only, no media_path)
+        # Record post in posts table
         post_record = PostModel(
             draft_id=draft.id,
             fb_post_id=post_id,
             permalink=permalink,
             message=chosen_text,
-            media_path=None,  # Feed is text-only; image was sent to Story only
+            media_path=media_path_to_save,
             published_at=datetime.now(timezone.utc),
         )
         session.add(post_record)

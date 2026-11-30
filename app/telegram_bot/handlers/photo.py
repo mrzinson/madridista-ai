@@ -1,21 +1,28 @@
-"""Photo intake handler: validates type, strips EXIF/GPS, saves locally."""
+"""Photo intake handler: validates type, strips EXIF/GPS, applies @hamzezinson1 watermark,
+analyzes image/meme via Gemini Vision, and drafts funny Madridista post variants with approval keyboard.
+"""
 
 from __future__ import annotations
 
 import io
+import json
 import os
 from pathlib import Path
 
-from PIL import Image, ExifTags
+from PIL import Image
+from sqlalchemy import select
 from telegram import Update
+from telegram.constants import ParseMode
 from telegram.ext import ContextTypes
 
+from app.clients.gemini import GeminiClient
 from app.config import settings
 from app.db.models import DraftModel
 from app.db.session import get_session
 from app.logging_conf import get_logger
+from app.services.image_branding import apply_watermark
 from app.telegram_bot.i18n import t
-from sqlalchemy import select
+from app.telegram_bot.keyboards import draft_approval_keyboard
 
 logger = get_logger("madridista.bot.photo")
 
@@ -36,12 +43,12 @@ def _strip_exif(image_bytes: bytes, fmt: str) -> bytes:
 
 
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Handle incoming photo messages from the owner."""
+    """Handle incoming photo messages from the owner: watermark, analyze with vision, draft post."""
     loc = context.user_data.get("locale", settings.default_locale)  # type: ignore[union-attr]
     message = update.message  # type: ignore[union-attr]
+    if not message:
+        return
 
-    # Only process if we're in AWAITING_PHOTO state OR it's a standalone photo post
-    awaiting = context.user_data.get("awaiting")  # type: ignore[union-attr]
     draft_id: int | None = context.user_data.get("photo_draft_id")  # type: ignore[union-attr]
 
     # Accept document uploads (uncompressed) or Telegram photo (compressed)
@@ -62,7 +69,6 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         file_to_download = await doc.get_file()
 
     elif message.photo:
-        # Telegram compresses photos; use highest resolution
         photo = message.photo[-1]
         if photo.file_size and photo.file_size > MAX_PHOTO_BYTES:
             await message.reply_text(t("photo_too_large", loc))
@@ -78,7 +84,7 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     await file_to_download.download_to_memory(buf)
     raw_bytes = buf.getvalue()
 
-    # Strip EXIF
+    # 1. Strip EXIF
     try:
         fmt = "PNG" if file_ext == "png" else "JPEG"
         clean_bytes = _strip_exif(raw_bytes, fmt)
@@ -86,66 +92,125 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         logger.warning("EXIF strip failed, saving original without metadata", error=str(exc))
         clean_bytes = raw_bytes
 
-    # Determine which draft to attach to
-    if draft_id is None:
-        # Try to find the most recent PENDING_APPROVAL draft
-        async with get_session() as session:
-            result = await session.execute(
-                select(DraftModel)
-                .where(DraftModel.state == "PENDING_APPROVAL")
-                .order_by(DraftModel.created_at.desc())
-                .limit(1)
-            )
-            latest = result.scalar_one_or_none()
-            if latest:
-                draft_id = latest.id
-
-    if draft_id is None:
-        await message.reply_text(t("photo_no_draft", loc))
-        return
-
-    # Save to media dir
+    # 2. Save raw clean image
     settings.media_dir.mkdir(parents=True, exist_ok=True)
-    filename = f"draft_{draft_id}_{message.message_id}.{file_ext}"
-    dest = settings.media_dir / filename
-    dest.write_bytes(clean_bytes)
+    raw_dest = settings.media_dir / f"upload_{message.message_id}.{file_ext}"
+    raw_dest.write_bytes(clean_bytes)
 
-    # Update draft with media_path
+    # 3. Apply watermark badge with @hamzezinson1
+    branded_dest = settings.media_dir / f"branded_{message.message_id}.{file_ext}"
+    try:
+        watermarked_path = apply_watermark(
+            image_path=raw_dest,
+            output_path=branded_dest,
+        )
+    except Exception as wm_err:
+        logger.warning("Failed to apply watermark, using clean image", error=str(wm_err))
+        watermarked_path = raw_dest
+
+    # Notify owner that photo is received & being analyzed
+    status_msg = await message.reply_text(
+        "📸 *Sawirka waa la keydiyay oo astaanta @hamzezinson1 ayaa lagu dhejiyay!*\n\n"
+        "🤖 *AI Agent-ku wuxuu hadda falanqeynayaa sawirka/meme-ka si uu uga soo saaro 3 qoraal oo qosol & xaraar leh... Fadlan sug wax yar.*",
+        parse_mode=ParseMode.MARKDOWN,
+    )
+
+    caption = message.caption or ""
+
+    # 4. Use Gemini Vision to generate 3 funny Madridista variants
+    gemini = GeminiClient()
+    try:
+        variants_resp, _ = await gemini.generate_image_post_variants(
+            image_path=watermarked_path,
+            user_instruction=caption,
+        )
+        variants_dict = {
+            "A": {"post_text": variants_resp.A.post_text},
+            "B": {"post_text": variants_resp.B.post_text},
+            "C": {"post_text": variants_resp.C.post_text},
+        }
+    except Exception as g_err:
+        logger.error("Gemini image analysis failed, using fallback banter", error=str(g_err))
+        variants_dict = {
+            "A": {"post_text": "They bark when we stumble, but they hide when we conquer. 15 UCLs and the kings always rise! 👑 #HalaMadrid"},
+            "B": {"post_text": "Look at them celebrating our defeat like it's a trophy. Levels to this game! 🤫 #RealMadrid"},
+            "C": {"post_text": "Form is temporary, Real Madrid royalty is permanent. Never count the Kings out. 👑🤍 #HalaMadrid"},
+        }
+
+    # 5. Create or update DraftModel
     async with get_session() as session:
-        result = await session.execute(select(DraftModel).where(DraftModel.id == draft_id))
-        draft = result.scalar_one_or_none()
-        if draft:
-            draft.media_path = str(dest)
+        target_draft: DraftModel | None = None
+        if draft_id is not None:
+            res = await session.execute(select(DraftModel).where(DraftModel.id == draft_id))
+            target_draft = res.scalar_one_or_none()
+
+        if target_draft:
+            target_draft.media_path = str(watermarked_path)
+            target_draft.variants_json = json.dumps(variants_dict)
+            target_draft.post_type = "PHOTO_POST"
+            target_draft.state = "PENDING_APPROVAL"
             await session.commit()
+            assigned_draft_id = target_draft.id
+        else:
+            new_draft = DraftModel(
+                post_type="PHOTO_POST",
+                state="PENDING_APPROVAL",
+                media_path=str(watermarked_path),
+                facts_json=json.dumps({"source": "owner_photo_upload", "instruction": caption}),
+                variants_json=json.dumps(variants_dict),
+            )
+            session.add(new_draft)
+            await session.commit()
+            assigned_draft_id = new_draft.id
 
     # Clear awaiting state
     context.user_data.pop("awaiting", None)  # type: ignore[union-attr]
     context.user_data.pop("photo_draft_id", None)  # type: ignore[union-attr]
 
-    # Optional caption instruction from photo caption
-    caption = message.caption
-    if caption:
-        logger.info("Photo caption instruction received", caption=caption[:100])
-        async with get_session() as session:
-            result = await session.execute(select(DraftModel).where(DraftModel.id == draft_id))
-            draft = result.scalar_one_or_none()
-            if draft:
-                import json as _json
-                try:
-                    facts = _json.loads(draft.facts_json)
-                except Exception:
-                    facts = {}
-                facts["photo_caption_instruction"] = caption
-                draft.facts_json = _json.dumps(facts)
-                await session.commit()
+    # Delete or edit status message if possible
+    try:
+        await status_msg.delete()
+    except Exception:
+        pass
 
-    logger.info(
-        "Photo saved and EXIF stripped",
-        draft_id=draft_id,
-        path=str(dest),
-        size_kb=round(len(clean_bytes) / 1024, 1),
+    # 6. Send the watermarked photo preview with the 3 variants & approval keyboard
+    var_a = variants_dict["A"]["post_text"]
+    var_b = variants_dict["B"]["post_text"]
+    var_c = variants_dict["C"]["post_text"]
+
+    text_preview = (
+        f"👑 *Madridista AI: Qoraallo Cusub Oo Sawirka Ku Saabsan!*\n\n"
+        f"🏷 *Astaanta:* MADRIDISTA AI | @hamzezinson1\n\n"
+        f"🅰️ *Variant A (Xaraar/Roast):*\n{var_a}\n\n"
+        f"🅱️ *Variant B (Qosol/Banter):*\n{var_b}\n\n"
+        f"🅲 *Variant C (Kalsooni/Mentality):*\n{var_c}\n\n"
+        f"👇 *Dooro variant-ka aad rabto inaad Facebook ku daabacdo:*"
     )
-    await message.reply_text(t("photo_saved", loc))
+
+    try:
+        with open(watermarked_path, "rb") as pf:
+            sent_msg = await message.reply_photo(
+                photo=pf,
+                caption=text_preview[:1024],
+                parse_mode=ParseMode.MARKDOWN,
+                reply_markup=draft_approval_keyboard(assigned_draft_id),
+            )
+    except Exception:
+        sent_msg = await message.reply_text(
+            text=text_preview,
+            parse_mode=ParseMode.MARKDOWN,
+            reply_markup=draft_approval_keyboard(assigned_draft_id),
+        )
+
+    # Store telegram_message_id on draft
+    async with get_session() as session:
+        res = await session.execute(select(DraftModel).where(DraftModel.id == assigned_draft_id))
+        d_rec = res.scalar_one_or_none()
+        if d_rec and sent_msg:
+            d_rec.telegram_message_id = sent_msg.message_id
+            await session.commit()
+
+    logger.info("Photo processed, watermarked, and draft variants sent to owner", draft_id=assigned_draft_id)
 
 
 async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

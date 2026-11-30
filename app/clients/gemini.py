@@ -159,7 +159,7 @@ class GeminiClient:
     )
     async def _call_generate(
         self,
-        contents: str,
+        contents: Any,
         config: types.GenerateContentConfig,
     ) -> Any:
         await self.quota.check_and_increment()
@@ -199,6 +199,62 @@ class GeminiClient:
         )
 
         response = await self._call_generate(prompt, config)
+        grounding_sources = self._extract_grounding_sources(response)
+
+        if getattr(response, "parsed", None) is not None and isinstance(
+            response.parsed, GeneratedVariantsResponse
+        ):
+            return response.parsed, grounding_sources
+
+        return GeneratedVariantsResponse.model_validate_json(response.text), grounding_sources
+
+    async def generate_image_post_variants(
+        self,
+        image_path: Path | str,
+        user_instruction: Optional[str] = None,
+        system_instruction: Optional[str] = None,
+        temperature: float = 0.9,
+    ) -> tuple[GeneratedVariantsResponse, list[str]]:
+        """Analyze an image or meme and generate 3 hilarious, anti-AI-slop Madridista post variants."""
+        import mimetypes
+        img_path = Path(image_path)
+        if not img_path.exists():
+            raise FileNotFoundError(f"Image not found at {img_path}")
+
+        mime_type, _ = mimetypes.guess_type(str(img_path))
+        mime_type = mime_type or "image/jpeg"
+        image_bytes = img_path.read_bytes()
+
+        prompt = (
+            "You are Madridista AI: an openly-AI, witty, sarcastic, unapologetically passionate Real Madrid superfan page admin.\n"
+            "Analyze this uploaded image/meme thoroughly.\n"
+            f"OWNER'S NOTE/CAPTION INSTRUCTION: {user_instruction or 'None provided - analyze the meme/photo and write a funny Madridista take'}\n\n"
+            "TASKS:\n"
+            "1. Inspect the visual content (e.g. memes about rivals like Barca, dogs with crests, match results, player celebrations, trophies, banter).\n"
+            "2. Generate 3 DISTINCT post variants (A, B, C) in ENGLISH for Facebook:\n"
+            "   - Variant A: Sarcastic roast / banter mocking rivals or laughing at the situation with supreme Madridista confidence.\n"
+            "   - Variant B: Pure comedy, relatable fan shitpost, memes, sharp humor.\n"
+            "   - Variant C: Passionate Real Madrid mentality / remontada spirit / defiant Bernabéu pride.\n"
+            "3. STRICT STYLE RULES:\n"
+            "   - Short punchy lines with line breaks (NO corporate walls of text).\n"
+            "   - Raw fan tone: funny, hilarious, witty, banter-loaded.\n"
+            "   - Max 2 emojis total per variant.\n"
+            "   - Max 2 hashtags (#HalaMadrid or #RealMadrid).\n"
+            "   - Language: English only.\n"
+        )
+
+        sys_prompt = system_instruction or load_persona_prompt()
+        image_part = types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
+        contents = [image_part, prompt]
+
+        config = types.GenerateContentConfig(
+            system_instruction=sys_prompt,
+            temperature=temperature,
+            response_mime_type="application/json",
+            response_schema=GeneratedVariantsResponse,
+        )
+
+        response = await self._call_generate(contents, config)
         grounding_sources = self._extract_grounding_sources(response)
 
         if getattr(response, "parsed", None) is not None and isinstance(
@@ -251,7 +307,7 @@ class GeminiClient:
             f"USER'S COMMENT:\n\"{comment_text}\"\n\n"
             "Tasks:\n"
             "1. Classify the comment into: 'praise', 'question', 'banter', 'spam', 'abuse', or 'other'.\n"
-            "2. Decide if we should reply (true for banter, debates, football questions, praise; false for vulgar hate, bot spam, scam links).\n"
+            "2. Decide if we should reply: Set should_reply=true for almost ALL fan comments (emojis, banter, rival trolling, praise, questions, greetings, reactions). Set should_reply=false ONLY for automated bot spam, crypto/scam links, or explicit hateful profanity.\n"
             "3. If should_reply is true, draft a sharp, funny, banter-loaded Madridista reply:\n"
             "   - Strictly in English.\n"
             "   - Under 160 characters.\n"
@@ -260,7 +316,7 @@ class GeminiClient:
             "   - Banter & Persona Rules:\n"
             "     * Rival fans (Barca, Man City, Arsenal, Atleti): Hit back with swagger and cold facts (15 UCLs, Negreira, 115 charges, Bernabéu remontadas). Roast their arguments playfully.\n"
             "     * Fellow Madridistas: Celebrate the glory, chant Hala Madrid, hype up our stars (Vini, Bellingham, Mbappé).\n"
-            "     * Football Debates: Stand firm on Real Madrid supremacy with facts and punchy sarcasm.\n"
+            "     * Emoji-only or short comments: Give a witty Madridista one-liner matching the vibe.\n"
             "     * Never be hateful or swear — elite banter makes people laugh while proving them wrong.\n"
         )
         config = types.GenerateContentConfig(

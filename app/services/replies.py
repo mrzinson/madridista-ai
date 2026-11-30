@@ -60,39 +60,51 @@ class RepliesService:
             if from_id and from_id == self.fb.page_id:
                 continue
 
-            # Idempotency: skip if already seen
+            # Idempotency: skip if already replied or marked as unreplyable
             existing = await session.execute(
                 select(CommentModel).where(CommentModel.fb_comment_id == fb_c_id)
             )
-            if existing.scalars().first() is not None:
-                continue
-
-            msg = c_data.get("message", "").strip()
-            if not msg:
-                continue
-
-            author = c_data.get("from", {}).get("name", "Unknown Fan")
-            created_str = c_data.get("created_time")
-            try:
-                c_created = (
-                    datetime.fromisoformat(created_str.replace("Z", "+00:00"))
-                    if created_str
-                    else datetime.now(timezone.utc)
+            existing_comm = existing.scalars().first()
+            if existing_comm is not None:
+                # If already replied to or marked spam/abuse, skip
+                if existing_comm.is_replied or existing_comm.classification in ("spam", "abuse"):
+                    continue
+                # If a reply already exists in DB (pending or published), skip
+                rep_check = await session.execute(
+                    select(ReplyModel).where(ReplyModel.comment_id == existing_comm.id)
                 )
-            except Exception:
-                c_created = datetime.now(timezone.utc)
+                if rep_check.scalars().first() is not None:
+                    continue
+                # Otherwise, it got missed or stalled previously; re-try generating a reply!
+                comment = existing_comm
+                msg = comment.message
+            else:
+                msg = c_data.get("message", "").strip()
+                if not msg:
+                    continue
 
-            comment = CommentModel(
-                fb_comment_id=fb_c_id,
-                post_id=post.id,
-                fb_post_id=post.fb_post_id,
-                author_id=author,
-                message=msg,
-                is_replied=False,
-                created_at=c_created,
-            )
-            session.add(comment)
-            await session.flush()  # assign comment.id
+                author = c_data.get("from", {}).get("name", "Unknown Fan")
+                created_str = c_data.get("created_time")
+                try:
+                    c_created = (
+                        datetime.fromisoformat(created_str.replace("Z", "+00:00"))
+                        if created_str
+                        else datetime.now(timezone.utc)
+                    )
+                except Exception:
+                    c_created = datetime.now(timezone.utc)
+
+                comment = CommentModel(
+                    fb_comment_id=fb_c_id,
+                    post_id=post.id,
+                    fb_post_id=post.fb_post_id,
+                    author_id=author,
+                    message=msg,
+                    is_replied=False,
+                    created_at=c_created,
+                )
+                session.add(comment)
+                await session.flush()  # assign comment.id
 
             # Classify and draft via Gemini
             try:
@@ -166,7 +178,26 @@ class RepliesService:
                 ~PostModel.fb_post_id.like("sim_post_%"),
             )
         )
-        posts = res.scalars().all()
+        posts = list(res.scalars().all())
+
+        # Also fetch live posts directly from Facebook feed to catch any recent post
+        try:
+            live_posts = await self.fb.get_recent_posts(limit=10)
+            existing_fb_ids = {p.fb_post_id for p in posts if p.fb_post_id}
+            for lp in live_posts:
+                lp_id = str(lp.get("id", ""))
+                if lp_id and lp_id not in existing_fb_ids:
+                    p_rec = PostModel(
+                        fb_post_id=lp_id,
+                        permalink=lp.get("permalink_url") or f"https://facebook.com/{lp_id}",
+                        message=lp.get("message", "Real Madrid Update"),
+                        published_at=datetime.now(timezone.utc),
+                    )
+                    session.add(p_rec)
+                    await session.flush()
+                    posts.append(p_rec)
+        except Exception as live_err:
+            logger.debug("Failed to fetch live feed posts during comment poll", error=str(live_err))
 
         all_replies: list[ReplyModel] = []
         for post in posts:

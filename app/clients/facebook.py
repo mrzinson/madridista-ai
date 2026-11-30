@@ -473,7 +473,7 @@ class FacebookClient:
             pass
         return f"https://www.facebook.com/{fb_post_id}"
 
-    async def get_comments(self, post_id: str, limit: int = 25) -> list[dict[str, Any]]:
+    async def get_comments(self, post_id: str, limit: int = 50) -> list[dict[str, Any]]:
         """Fetch top-level comments and nested comment threads on a post."""
         if self.dry_run or not self.is_configured():
             return []
@@ -483,6 +483,7 @@ class FacebookClient:
         params = {
             "fields": "id,from,message,created_time,comments{id,from,message,created_time}",
             "limit": limit,
+            "filter": "stream",
             "access_token": self.page_access_token,
         }
         resp = await client.get(url, params=params)
