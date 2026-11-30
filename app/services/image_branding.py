@@ -222,3 +222,86 @@ def generate_branded_quote_card(
     img.save(dest_path, format="JPEG", quality=95)
     logger.info("Branded quote card created", path=str(dest_path))
     return dest_path
+
+
+def generate_branded_meme_card(
+    quote_text: str,
+    headline: str = "REAL MADRID BANTER",
+    tagline: str = "FACT OF THE DAY 🤫",
+    output_path: Optional[Path | str] = None,
+) -> Path:
+    """Generate a high-contrast, viral meme card with bold punchlines and Real Madrid styling."""
+    OUTPUT_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    dest_path = (
+        Path(output_path)
+        if output_path
+        else OUTPUT_MEDIA_DIR / f"meme_card_{uuid4().hex[:8]}.jpg"
+    )
+
+    size = 1080
+    # Bold deep navy background
+    img = Image.new("RGB", (size, size), (12, 16, 28))
+    draw = ImageDraw.Draw(img)
+
+    margin = 45
+    card_box = [margin, margin, size - margin, size - margin]
+    draw.rounded_rectangle(card_box, radius=28, fill=(22, 28, 48), outline=COLOR_GOLD, width=4)
+
+    # Top Meme Ribbon Header
+    draw.rounded_rectangle(
+        [margin + 20, margin + 25, size - margin - 20, margin + 115],
+        radius=16,
+        fill=(10, 14, 26),
+    )
+    font_head = _get_font(32, bold=True)
+    font_tag = _get_font(20, bold=False)
+
+    draw.text((margin + 45, margin + 38), f"🎭 {headline.upper()}", font=font_head, fill=COLOR_GOLD)
+    draw.text((margin + 45, margin + 78), tagline.upper(), font=font_tag, fill=COLOR_OFFWHITE)
+
+    # Central Meme Area: Clean meme quote with bold typography
+    font_size = 46 if len(quote_text) > 130 else 56
+    font_quote = _get_font(font_size, bold=True)
+    words = quote_text.split()
+    lines = []
+    current = []
+    max_w = size - (margin * 2) - 120
+    for w in words:
+        test = " ".join(current + [w])
+        bbox = draw.textbbox((0, 0), test, font=font_quote)
+        if (bbox[2] - bbox[0]) <= max_w:
+            current.append(w)
+        else:
+            if current:
+                lines.append(" ".join(current))
+            current = [w]
+    if current:
+        lines.append(" ".join(current))
+
+    line_h = int(font_size * 1.35)
+    total_h = len(lines) * line_h
+    start_y = max(margin + 160, int((size - total_h) / 2) - 30)
+
+    # Draw meme text with subtle black drop shadow for punchiness
+    for i, line in enumerate(lines[:7]):
+        ly = start_y + (i * line_h)
+        # Drop shadow
+        draw.text((margin + 62, ly + 3), line, font=font_quote, fill=(0, 0, 0))
+        # Main text
+        draw.text((margin + 60, ly), line, font=font_quote, fill=COLOR_WHITE)
+
+    # Footer
+    foot_y = size - margin - 90
+    draw.line(
+        [(margin + 40, foot_y - 15), (size - margin - 40, foot_y - 15)],
+        fill=(50, 70, 110),
+        width=2,
+    )
+    font_foot = _get_font(28, bold=True)
+    font_sub = _get_font(18, bold=False)
+    draw.text((margin + 40, foot_y), "MADRIDISTA AI  |  @hamzezinson1", font=font_foot, fill=COLOR_WHITE)
+    draw.text((margin + 40, foot_y + 35), "15 Champions Leagues • Kings of Europe 👑🤍", font=font_sub, fill=COLOR_GOLD)
+
+    img.save(dest_path, format="JPEG", quality=95)
+    logger.info("Branded meme card created", path=str(dest_path))
+    return dest_path

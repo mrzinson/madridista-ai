@@ -456,29 +456,52 @@ class MadridistaScheduler:
                     logger.warning("Scheduler: Daily auto-post found empty text, skipping")
                     return
 
-                # Always generate Branded Visual Card with @hamzezinson1 watermark & Facebook Story
+                # Decide whether to attach a funny branded meme card (~35% of the time, not every time)
+                is_meme_post = random.random() < 0.35
+                meme_img = None
                 card_img = None
-                try:
-                    from app.services.image_branding import generate_branded_quote_card
-                    card_img = generate_branded_quote_card(
-                        quote_text=chosen_text,
-                        headline="REAL MADRID TAKE"
-                    )
-                except Exception as img_err:
-                    logger.warning("Failed to generate quote card, falling back to text", error=str(img_err))
-
-                # Feed: TEXT ONLY. Story: branded image only.
                 fb = FacebookClient()
-                pub_res = await fb.publish_text(message=chosen_text)
-                media_path = None
 
-                # Story gets the branded image
-                if card_img and Path(card_img).exists():
+                if is_meme_post:
                     try:
-                        await fb.publish_story(image_path=card_img)
-                        logger.info("Daily auto-post also published branded image to Facebook Story")
+                        from app.services.image_branding import generate_branded_meme_card
+                        meme_img = generate_branded_meme_card(
+                            quote_text=chosen_text,
+                            headline="REAL MADRID BANTER",
+                            tagline="MEME OF THE DAY 🤫",
+                        )
+                    except Exception as meme_err:
+                        logger.warning("Failed to generate meme card for auto-post", error=str(meme_err))
+
+                if meme_img and Path(meme_img).exists():
+                    # Post with Meme Image to Feed AND Story!
+                    pub_res = await fb.publish_photo(caption=chosen_text, image_path=meme_img)
+                    media_path = str(meme_img)
+                    try:
+                        await fb.publish_story(image_path=meme_img)
+                        logger.info("Daily auto-post published branded meme image to Facebook Feed & Story")
                     except Exception as story_err:
-                        logger.warning("Daily auto-post Facebook Story failed", error=str(story_err))
+                        logger.warning("Daily auto-post meme Story failed", error=str(story_err))
+                else:
+                    # Clean text-only post to Feed (~65% of the time); Story gets quote card
+                    try:
+                        from app.services.image_branding import generate_branded_quote_card
+                        card_img = generate_branded_quote_card(
+                            quote_text=chosen_text,
+                            headline="REAL MADRID TAKE",
+                        )
+                    except Exception as img_err:
+                        logger.warning("Failed to generate quote card, falling back to text", error=str(img_err))
+
+                    pub_res = await fb.publish_text(message=chosen_text)
+                    media_path = None
+
+                    if card_img and Path(card_img).exists():
+                        try:
+                            await fb.publish_story(image_path=card_img)
+                            logger.info("Daily auto-post also published branded image to Facebook Story")
+                        except Exception as story_err:
+                            logger.warning("Daily auto-post Facebook Story failed", error=str(story_err))
 
                 post_id = str(pub_res.get("id") or pub_res.get("post_id") or f"fb_{draft.id}")
                 permalink = pub_res.get("permalink_url") or f"https://www.facebook.com/{post_id}"

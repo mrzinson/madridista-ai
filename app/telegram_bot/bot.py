@@ -40,6 +40,7 @@ from app.telegram_bot.handlers.approval import (
     send_draft_to_owner,
 )
 from app.telegram_bot.handlers.commands import (
+    cb_generate_choice,
     cmd_dashboard,
     cmd_facts,
     cmd_help,
@@ -174,6 +175,7 @@ def create_bot_application(token: Optional[str] = None) -> Application:
     app.add_handler(CommandHandler("stub_draft", cmd_stub_draft, filters=owner_filter))
 
     # Callback queries for draft approval
+    app.add_handler(CallbackQueryHandler(cb_generate_choice, pattern=r"^gen_choice\|"))
     app.add_handler(CallbackQueryHandler(cb_select_variant, pattern=r"^select\|"))
     app.add_handler(CallbackQueryHandler(cb_post_now, pattern=r"^post_now\|"))
     app.add_handler(CallbackQueryHandler(cb_schedule, pattern=r"^sched_(30m|2h|custom)\|"))

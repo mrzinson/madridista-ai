@@ -139,21 +139,38 @@ async def send_draft_to_owner(
     message_text = "\n".join(lines)
     keyboard = draft_approval_keyboard(draft_id)
 
-    try:
-        msg = await app.bot.send_message(
-            chat_id=owner_chat_id,
-            text=message_text,
-            parse_mode=ParseMode.MARKDOWN,
-            reply_markup=keyboard,
-        )
-    except Exception:
-        # Fallback if markdown parser fails due to unescaped chars in generated text
-        msg = await app.bot.send_message(
-            chat_id=owner_chat_id,
-            text=message_text,
-            parse_mode=None,
-            reply_markup=keyboard,
-        )
+    # If draft has media_path, send as photo with caption; otherwise send as text message
+    media_path = draft.media_path
+    msg = None
+    if media_path and Path(media_path).exists():
+        try:
+            with open(media_path, "rb") as pf:
+                msg = await app.bot.send_photo(
+                    chat_id=owner_chat_id,
+                    photo=pf,
+                    caption=message_text[:1024],
+                    parse_mode=ParseMode.MARKDOWN,
+                    reply_markup=keyboard,
+                )
+        except Exception as photo_err:
+            logger.warning("Failed to send draft photo, falling back to message", error=str(photo_err))
+
+    if msg is None:
+        try:
+            msg = await app.bot.send_message(
+                chat_id=owner_chat_id,
+                text=message_text,
+                parse_mode=ParseMode.MARKDOWN,
+                reply_markup=keyboard,
+            )
+        except Exception:
+            # Fallback if markdown parser fails due to unescaped chars in generated text
+            msg = await app.bot.send_message(
+                chat_id=owner_chat_id,
+                text=message_text,
+                parse_mode=None,
+                reply_markup=keyboard,
+            )
 
     # Store telegram_message_id so we can edit it later
     async with get_session() as session:
@@ -194,8 +211,15 @@ async def cb_select_variant(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 
 async def cb_post_now(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
-    await query.answer()
+    # Immediately answer callback with animated status popup
+    await query.answer("⏳ Daabacaadda ayaa socota... Fadlan sug wax yar!", show_alert=False)
     loc = _locale(context)
+
+    # Send instant visual loading message to Telegram chat
+    progress_msg = await query.message.reply_text(
+        "⏳ *Daabacaadda ayaa socota...*\n_Waxaan qoraalka u diraynaa Facebook Page & Story, fadlan sug wax yar..._ 🚀",
+        parse_mode=ParseMode.MARKDOWN,
+    )
 
     parts = query.data.split("|")  # type: ignore[union-attr]
     draft_id = int(parts[1])
@@ -206,14 +230,26 @@ async def cb_post_now(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         setting = (await session.execute(select(SettingsModel))).scalars().first()
         if setting:
             if setting.killed:
+                try:
+                    await progress_msg.delete()
+                except Exception:
+                    pass
                 await query.message.reply_text(t("killed_status", loc))  # type: ignore[union-attr]
                 return
             if setting.paused:
+                try:
+                    await progress_msg.delete()
+                except Exception:
+                    pass
                 await query.message.reply_text(t("paused_status", loc))  # type: ignore[union-attr]
                 return
 
         draft = await _get_draft(session, draft_id)
         if not draft:
+            try:
+                await progress_msg.delete()
+            except Exception:
+                pass
             await query.message.reply_text("❌ Draft not found.")  # type: ignore[union-attr]
             return
 
@@ -274,7 +310,10 @@ async def cb_post_now(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                 media_path_to_save = None
         except Exception as exc:
             logger.error("Failed to publish post to Facebook", draft_id=draft_id, error=str(exc))
-            await query.message.reply_text(f"❌ Facebook publish error: {exc}")  # type: ignore[union-attr]
+            try:
+                await progress_msg.edit_text(f"❌ Facebook publish error: {exc}")
+            except Exception:
+                await query.message.reply_text(f"❌ Facebook publish error: {exc}")  # type: ignore[union-attr]
             return
 
         post_id = str(pub_res.get("id") or pub_res.get("post_id") or f"fb_{draft_id}")
@@ -294,6 +333,12 @@ async def cb_post_now(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         audit_action = "published_dry_run" if settings.dry_run else "published"
         await _audit(session, str(draft_id), audit_action, "APPROVED", "PUBLISHED", f"fb_post_id={post_id}")
         await session.commit()
+
+        # Delete progress indicator once finished
+        try:
+            await progress_msg.delete()
+        except Exception:
+            pass
 
     if settings.dry_run:
         await query.message.reply_text(  # type: ignore[union-attr]
