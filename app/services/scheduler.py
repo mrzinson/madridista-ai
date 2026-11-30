@@ -122,27 +122,24 @@ async def check_and_publish_scheduled_drafts(
         chosen_text = draft.chosen_text or ""
         fb_client = FacebookClient()
 
-        # Generate quote card if no media attached so every post has visual & story
-        media_to_pub = draft.media_path
-        if not media_to_pub or not Path(media_to_pub).exists():
-            try:
-                from app.services.image_branding import generate_branded_quote_card
-                card_file = generate_branded_quote_card(quote_text=chosen_text, headline="MADRIDISTA TAKE")
-                media_to_pub = str(card_file)
-                draft.media_path = media_to_pub
-            except Exception as card_err:
-                logger.warning("Failed to generate quote card on scheduled draft", error=str(card_err))
+        # Feed post = TEXT ONLY. Generate branded card for Story ONLY.
+        card_img_path = None
+        try:
+            from app.services.image_branding import generate_branded_quote_card
+            card_img_path = generate_branded_quote_card(quote_text=chosen_text, headline="MADRIDISTA TAKE")
+        except Exception as card_err:
+            logger.warning("Failed to generate quote card for story on scheduled draft", error=str(card_err))
 
         try:
-            if media_to_pub and Path(media_to_pub).exists():
-                pub_res = await fb_client.publish_photo(caption=chosen_text, image_path=media_to_pub)
+            # Feed: always text-only
+            pub_res = await fb_client.publish_text(message=chosen_text)
+            # Story: branded image only
+            if card_img_path and Path(card_img_path).exists():
                 try:
-                    await fb_client.publish_story(image_path=media_to_pub)
-                    logger.info("Scheduled draft also published to Facebook Story")
+                    await fb_client.publish_story(image_path=card_img_path)
+                    logger.info("Scheduled draft also published branded image to Facebook Story")
                 except Exception as story_err:
                     logger.warning("Scheduled draft Facebook Story failed", error=str(story_err))
-            else:
-                pub_res = await fb_client.publish_text(message=chosen_text)
         except Exception as exc:
             logger.error("Failed to publish scheduled draft", draft_id=draft.id, error=str(exc))
             continue
@@ -155,7 +152,7 @@ async def check_and_publish_scheduled_drafts(
             fb_post_id=post_id,
             permalink=permalink,
             message=chosen_text,
-            media_path=draft.media_path,
+            media_path=None,  # Feed post is text-only; image only goes to Story
             published_at=now,
         )
         session.add(post_record)
@@ -434,6 +431,12 @@ class MadridistaScheduler:
                     logger.info("Scheduler: Daily auto-post skipped because system is killed or paused")
                     return
 
+                # Also enforce daily cap and minimum spacing gap
+                can_pub, reason = await can_publish_new_post(session)
+                if not can_pub:
+                    logger.info("Scheduler: Daily auto-post skipped by rate guard", reason=reason)
+                    return
+
                 facts_svc = FactsService()
                 facts_pkt = await facts_svc.build_facts_packet(session)
 
@@ -464,20 +467,18 @@ class MadridistaScheduler:
                 except Exception as img_err:
                     logger.warning("Failed to generate quote card, falling back to text", error=str(img_err))
 
-                # Publish to Facebook Page (Photo or Text)
+                # Feed: TEXT ONLY. Story: branded image only.
                 fb = FacebookClient()
+                pub_res = await fb.publish_text(message=chosen_text)
+                media_path = None
+
+                # Story gets the branded image
                 if card_img and Path(card_img).exists():
-                    pub_res = await fb.publish_photo(caption=chosen_text, image_path=card_img)
-                    media_path = str(card_img)
-                    # Automatically publish to Facebook Story
                     try:
                         await fb.publish_story(image_path=card_img)
-                        logger.info("Daily auto-post also published to Facebook Story")
+                        logger.info("Daily auto-post also published branded image to Facebook Story")
                     except Exception as story_err:
                         logger.warning("Daily auto-post Facebook Story failed", error=str(story_err))
-                else:
-                    pub_res = await fb.publish_text(message=chosen_text)
-                    media_path = None
 
                 post_id = str(pub_res.get("id") or pub_res.get("post_id") or f"fb_{draft.id}")
                 permalink = pub_res.get("permalink_url") or f"https://www.facebook.com/{post_id}"
