@@ -110,7 +110,11 @@ class ContentEngine:
             expires_at = datetime.now(timezone.utc) + timedelta(hours=6)
 
         # Generate variants with Gemini first (NO DB transaction held open during LLM call)
-        prompt = self.render_prompt(post_type, facts, extra_context=extra_context)
+        ctx_extra = dict(extra_context) if extra_context else {}
+        if post_type == "OWNER_IDEA" and "idea_text" not in ctx_extra and facts.owner_notes:
+            ctx_extra["idea_text"] = facts.owner_notes[-1]
+
+        prompt = self.render_prompt(post_type, facts, extra_context=ctx_extra or None)
         variants, grounding_sources = await self.gemini_client.generate_variants(prompt)
 
         issues, risk_flags = await self._verify_and_dedupe_variants(
@@ -125,7 +129,7 @@ class ContentEngine:
             )
             feedback_str = "\n".join(issues)
             retry_prompt = self.render_prompt(
-                post_type, facts, extra_context=extra_context, feedback=feedback_str
+                post_type, facts, extra_context=ctx_extra or None, feedback=feedback_str
             )
             variants, retry_sources = await self.gemini_client.generate_variants(retry_prompt)
             if retry_sources:
@@ -142,6 +146,10 @@ class ContentEngine:
             "A": variants.A.model_dump(),
             "B": variants.B.model_dump(),
             "C": variants.C.model_dump(),
+            "_recommendation": {
+                "variant": variants.recommended_variant,
+                "reason_so": variants.recommendation_reason_so,
+            },
         }
 
         # Now persist in a quick transaction

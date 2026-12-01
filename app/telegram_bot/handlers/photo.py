@@ -49,7 +49,8 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     if not message:
         return
 
-    draft_id: int | None = context.user_data.get("photo_draft_id")  # type: ignore[union-attr]
+    awaiting = context.user_data.get("awaiting")  # type: ignore[union-attr]
+    draft_id: int | None = context.user_data.get("photo_draft_id") if awaiting == "AWAITING_PHOTO" else None  # type: ignore[union-attr]
 
     # Accept document uploads (uncompressed) or Telegram photo (compressed)
     file_to_download = None
@@ -117,7 +118,7 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
     caption = message.caption or ""
 
-    # 4. Use Gemini Vision to generate 3 funny Madridista variants
+    # 4. Use Gemini Vision to generate 3 funny Madridista variants + Somali translations + recommendation
     gemini = GeminiClient()
     try:
         variants_resp, _ = await gemini.generate_image_post_variants(
@@ -125,16 +126,33 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             user_instruction=caption,
         )
         variants_dict = {
-            "A": {"post_text": variants_resp.A.post_text},
-            "B": {"post_text": variants_resp.B.post_text},
-            "C": {"post_text": variants_resp.C.post_text},
+            "A": variants_resp.A.model_dump(),
+            "B": variants_resp.B.model_dump(),
+            "C": variants_resp.C.model_dump(),
+            "_recommendation": {
+                "variant": variants_resp.recommended_variant,
+                "reason_so": variants_resp.recommendation_reason_so,
+            },
         }
     except Exception as g_err:
         logger.error("Gemini image analysis failed, using fallback banter", error=str(g_err))
         variants_dict = {
-            "A": {"post_text": "They bark when we stumble, but they hide when we conquer. 15 UCLs and the kings always rise! 👑 #HalaMadrid"},
-            "B": {"post_text": "Look at them celebrating our defeat like it's a trophy. Levels to this game! 🤫 #RealMadrid"},
-            "C": {"post_text": "Form is temporary, Real Madrid royalty is permanent. Never count the Kings out. 👑🤍 #HalaMadrid"},
+            "A": {
+                "post_text": "They bark when we stumble, but they hide when we conquer. 15 UCLs and the kings always rise! 👑 #HalaMadrid",
+                "somali_translation": "Way qayliyaan markaan kufno, laakiin way dhuuntaan markaan guuleysano. 15 Champions League — boqorrada mar walba way soo kacaan! 👑",
+            },
+            "B": {
+                "post_text": "Look at them celebrating our defeat like it's a trophy. Levels to this game! 🤫 #RealMadrid",
+                "somali_translation": "Eeg iyagoo guuldaradeenna u dabaaldegaya sidii inay koob qaadeen. Heerarka ciyaarta way kala duwan yihiin! 🤫",
+            },
+            "C": {
+                "post_text": "Form is temporary, Real Madrid royalty is permanent. Never count the Kings out. 👑🤍 #HalaMadrid",
+                "somali_translation": "Qaab ciyaareedku waa ku meel gaar, boqornimada Real Madrid-na waa joogto. Weligaa ha quusan boqorrada! 👑🤍",
+            },
+            "_recommendation": {
+                "variant": "A",
+                "reason_so": "Variant A wuxuu leeyahay xaraar iyo kalsooni xooggan oo comment badan keenta.",
+            },
         }
 
     # 5. Create or update DraftModel
@@ -173,19 +191,17 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     except Exception:
         pass
 
-    # 6. Send the watermarked photo preview with the 3 variants & approval keyboard
-    var_a = variants_dict["A"]["post_text"]
-    var_b = variants_dict["B"]["post_text"]
-    var_c = variants_dict["C"]["post_text"]
+    # 6. Send the watermarked photo preview with Somali translations + AI recommendation
+    from app.telegram_bot.handlers.approval import format_variants_preview_lines
 
-    text_preview = (
-        f"👑 *Madridista AI: Qoraallo Cusub Oo Sawirka Ku Saabsan!*\n\n"
-        f"🏷 *Astaanta:* MADRIDISTA AI | @hamzezinson1\n\n"
-        f"🅰️ *Variant A (Xaraar/Roast):*\n{var_a}\n\n"
-        f"🅱️ *Variant B (Qosol/Banter):*\n{var_b}\n\n"
-        f"🅲 *Variant C (Kalsooni/Mentality):*\n{var_c}\n\n"
-        f"👇 *Dooro variant-ka aad rabto inaad Facebook ku daabacdo:*"
-    )
+    preview_lines = [
+        "👑 *Madridista AI: Qoraallo Cusub Oo Sawirka Ku Saabsan!*",
+        "🏷 *Astaanta:* MADRIDISTA AI | @hamzezinson1",
+        "",
+        *format_variants_preview_lines(variants_dict, loc),
+        "👇 *Dooro variant-ka aad rabto inaad Facebook ku daabacdo:*",
+    ]
+    text_preview = "\n".join(preview_lines)
 
     sent_msg = None
     kb = draft_approval_keyboard(assigned_draft_id)

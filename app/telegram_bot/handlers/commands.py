@@ -479,9 +479,13 @@ async def cb_generate_choice(update: Update, context: ContextTypes.DEFAULT_TYPE)
                         user_instruction=combined_note,
                     )
                     variants_dict = {
-                        "A": {"post_text": v_resp.A.post_text},
-                        "B": {"post_text": v_resp.B.post_text},
-                        "C": {"post_text": v_resp.C.post_text},
+                        "A": v_resp.A.model_dump(),
+                        "B": v_resp.B.model_dump(),
+                        "C": v_resp.C.model_dump(),
+                        "_recommendation": {
+                            "variant": v_resp.recommended_variant,
+                            "reason_so": v_resp.recommendation_reason_so,
+                        },
                     }
                 except Exception as vis_err:
                     logger.warning("Gemini vision captioning failed for visual meme, falling back to ContentEngine", error=str(vis_err))

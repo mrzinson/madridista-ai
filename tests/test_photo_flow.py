@@ -64,17 +64,29 @@ async def test_handle_photo_vision_and_watermark_flow(test_session, monkeypatch,
     ctx = MagicMock()
     ctx.user_data = {"locale": "so", "photo_draft_id": None}
 
-    # Mock Gemini Vision response
+    # Mock Gemini Vision response with Somali translations & AI recommendation
     fake_variants = GeneratedVariantsResponse(
-        A=DraftVariant(post_text="They bark when we stumble, but kings always reign! 👑 #HalaMadrid"),
-        B=DraftVariant(post_text="Celebrating a 2-1 like they won the Champions League! 😂 #RealMadrid"),
-        C=DraftVariant(post_text="15 UCLs. Remontada is in our DNA. 👑🤍 #HalaMadrid"),
+        A=DraftVariant(
+            post_text="They bark when we stumble, but kings always reign! 👑 #HalaMadrid",
+            somali_translation="Way qayliyaan markaan kufno, laakiin boqorrada mar walba way taliyaan!",
+        ),
+        B=DraftVariant(
+            post_text="Celebrating a 2-1 like they won the Champions League! 😂 #RealMadrid",
+            somali_translation="Waxay u dabaaldegayaan 2-1 sidii inay Champions League qaadeen!",
+        ),
+        C=DraftVariant(
+            post_text="15 UCLs. Remontada is in our DNA. 👑🤍 #HalaMadrid",
+            somali_translation="15 Champions League. Soo laabashadu dhiiggeenna ayay ku jirtaa!",
+        ),
+        recommended_variant="A",
+        recommendation_reason_so="Variant A baa si fiican ula jaanqaadaysa meme-ka eyda.",
     )
     mock_gemini = MagicMock()
     mock_gemini.generate_image_post_variants = AsyncMock(return_value=(fake_variants, []))
     monkeypatch.setattr("app.telegram_bot.handlers.photo.GeminiClient", lambda: mock_gemini)
 
-    # Execute handler
+    # Execute handler (even if stale photo_draft_id is present without AWAITING_PHOTO, must start fresh!)
+    ctx.user_data["photo_draft_id"] = 99999
     await handle_photo(update, ctx)
 
     # Verify status message sent and photo sent with markup
@@ -90,5 +102,7 @@ async def test_handle_photo_vision_and_watermark_flow(test_session, monkeypatch,
     assert "upload_999" in draft.media_path or "branded_999" in draft.media_path
 
     variants_saved = json.loads(draft.variants_json)
-    assert "Variant A" not in variants_saved["A"]["post_text"]  # contains the actual text
+    assert "Variant A" not in variants_saved["A"]["post_text"]
     assert "15 UCLs" in variants_saved["C"]["post_text"]
+    assert variants_saved["_recommendation"]["variant"] == "A"
+    assert "Turjumaad" not in variants_saved["A"]["post_text"]

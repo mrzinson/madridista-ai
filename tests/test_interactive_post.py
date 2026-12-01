@@ -208,3 +208,131 @@ async def test_cb_post_now_shows_loading_indicator(test_session, monkeypatch):
     assert "Daabacaadda" in ans_text or "socota" in ans_text
     assert update.callback_query.message.reply_text.called
     assert progress_msg.delete.called
+
+
+@pytest.mark.asyncio
+async def test_send_draft_includes_somali_translation_and_ai_recommendation_only_in_telegram(
+    test_session, monkeypatch
+):
+    """Somali translation & AI recommendation show in Telegram preview, NEVER posted to Facebook."""
+    from app.telegram_bot.handlers.approval import send_draft_to_owner
+
+    @asynccontextmanager
+    async def mock_get_session():
+        yield test_session
+
+    monkeypatch.setattr("app.telegram_bot.handlers.approval.get_session", mock_get_session)
+    monkeypatch.setattr("app.telegram_bot.handlers.approval.settings.dry_run", True)
+
+    variants_payload = {
+        "A": {
+            "post_text": "We lost today, but 15 UCLs say we rise again. #HalaMadrid",
+            "somali_translation": "Maanta waan guuldarreysannay, laakiin 15 Champions League baa caddeynaya inaan soo laabanno.",
+        },
+        "B": {
+            "post_text": "Bad night at the office. Real Madrid always answers back! 🤍",
+            "somali_translation": "Habeen xun oo garoonka ah. Real Madrid mar walba way jawaabtaa!",
+        },
+        "C": {
+            "post_text": "One defeat won't erase the kings of Europe. Trust the badge. 👑",
+            "somali_translation": "Hal guuldarro ma tirtiri doonto boqorrada Yurub. Aamin astaanta.",
+        },
+        "_recommendation": {
+            "variant": "C",
+            "reason_so": "Variant C wuxuu taageerayaasha siinayaa kalsooni iyo midnimo guuldarrada kadib.",
+        },
+    }
+    draft = DraftModel(
+        post_type="OWNER_IDEA",
+        state="VERIFIED",
+        variants_json=json.dumps(variants_payload),
+    )
+    test_session.add(draft)
+    await test_session.commit()
+    await test_session.refresh(draft)
+
+    mock_app = MagicMock()
+    mock_app.bot.send_message = AsyncMock(return_value=MagicMock(message_id=901))
+
+    await send_draft_to_owner(mock_app, draft.id, owner_chat_id=123456, locale="so")
+
+    sent_text = mock_app.bot.send_message.call_args.kwargs["text"]
+    assert "Turjumaad:" in sent_text
+    assert "Maanta waan guuldarreysannay" in sent_text
+    assert "Talada AI-ga:" in sent_text
+    assert "Variant C" in sent_text
+
+    # Verify publishing Variant C sends ONLY English post_text to Facebook
+    published_messages = []
+    mock_fb = MagicMock()
+    async def mock_publish_text(message: str):
+        published_messages.append(message)
+        return {"id": "fb_99", "permalink_url": "https://fb.com/99"}
+    mock_fb.publish_text = AsyncMock(side_effect=mock_publish_text)
+    mock_fb.publish_story = AsyncMock()
+    monkeypatch.setattr("app.telegram_bot.handlers.approval.FacebookClient", lambda: mock_fb)
+
+    upd = _make_callback_update(f"post_now|{draft.id}|C")
+    ctx = MagicMock()
+    ctx.user_data = {}
+    await cb_post_now(upd, ctx)
+
+    assert published_messages == ["One defeat won't erase the kings of Europe. Trust the badge. 👑"]
+    assert "Turjumaad" not in published_messages[0]
+    assert "Talada" not in published_messages[0]
+
+
+@pytest.mark.asyncio
+async def test_natural_language_text_without_command_creates_draft(test_session, monkeypatch):
+    """Plain Somali/English message without /post creates a draft matching the instruction."""
+    from app.telegram_bot.handlers.approval import handle_text_input
+    from app.services.content import ContentEngine
+
+    @asynccontextmanager
+    async def mock_get_session():
+        yield test_session
+
+    monkeypatch.setattr("app.telegram_bot.handlers.approval.get_session", mock_get_session)
+    monkeypatch.setattr("app.telegram_bot.handlers.approval.settings.owner_chat_id", 123456)
+
+    captured_extra = {}
+    async def mock_generate_draft(self, session, post_type, facts, extra_context=None, **kwargs):
+        captured_extra.update(extra_context or {})
+        d = DraftModel(
+            post_type=post_type,
+            state="VERIFIED",
+            facts_json=facts.model_dump_json(),
+            variants_json=json.dumps({
+                "A": {"post_text": "Tough loss tonight, Madridistas. We bounce back stronger! 🤍", "somali_translation": "Guuldarro adag caawa, waan soo laabanaynaa!"},
+                "B": {"post_text": "Not our night, keep your heads up! #HalaMadrid", "somali_translation": "Habeenkeennii ma ahayn, madaxa kor u qaada!"},
+                "C": {"post_text": "We lose battles, never wars. Hala Madrid! 👑", "somali_translation": "Dagaal yar waan luminnaa, laakiin guud ahaan waan adkaannaa."},
+                "_recommendation": {"variant": "C", "reason_so": "Variant C baa ugu xamaasad badan."},
+            }),
+        )
+        session.add(d)
+        await session.commit()
+        await session.refresh(d)
+        return d
+
+    monkeypatch.setattr(ContentEngine, "generate_draft", mock_generate_draft)
+
+    update = MagicMock()
+    update.message = MagicMock()
+    update.message.text = "ar maanta real madrid waa laga badiyay ee post dhiirrigelin ah ka samee"
+    wait_msg = MagicMock()
+    wait_msg.delete = AsyncMock()
+    update.message.reply_text = AsyncMock(return_value=wait_msg)
+
+    ctx = MagicMock()
+    ctx.user_data = {"locale": "so"}
+    ctx.application = MagicMock()
+    ctx.application.bot.send_message = AsyncMock(return_value=MagicMock(message_id=950))
+
+    await handle_text_input(update, ctx)
+
+    assert captured_extra.get("idea_text") == update.message.text
+    assert ctx.application.bot.send_message.called
+    sent_preview = ctx.application.bot.send_message.call_args.kwargs["text"]
+    assert "Talada AI-ga" in sent_preview
+    assert "Turjumaad" in sent_preview
+

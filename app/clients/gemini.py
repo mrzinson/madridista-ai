@@ -41,6 +41,10 @@ class GeminiTransientError(GeminiError):
 
 class DraftVariant(BaseModel):
     post_text: str = Field(description="The ready-to-publish English Facebook post text.")
+    somali_translation: str = Field(
+        default="",
+        description="Accurate, natural Somali translation of post_text for the Page owner to preview in Telegram only (never published to Facebook).",
+    )
     facts_used: list[str] = Field(
         default_factory=list,
         description="List of specific facts from FACTS_PACKET referenced in this variant.",
@@ -55,6 +59,14 @@ class GeneratedVariantsResponse(BaseModel):
     A: DraftVariant
     B: DraftVariant
     C: DraftVariant
+    recommended_variant: str = Field(
+        default="A",
+        description="Which variant ('A', 'B', or 'C') the AI recommends as best for engagement.",
+    )
+    recommendation_reason_so: str = Field(
+        default="",
+        description="Brief 1-2 sentence advice in Somali explaining why the owner should pick the recommended variant.",
+    )
 
 
 class VerifierResponse(BaseModel):
@@ -240,7 +252,10 @@ class GeminiClient:
             "   - Raw fan tone: funny, hilarious, witty, banter-loaded.\n"
             "   - Max 2 emojis total per variant.\n"
             "   - Max 2 hashtags (#HalaMadrid or #RealMadrid).\n"
-            "   - Language: English only.\n"
+            "   - post_text MUST be in English only.\n"
+            "4. SOMALI TRANSLATION & AI RECOMMENDATION (FOR OWNER IN TELEGRAM ONLY):\n"
+            "   - For EACH variant (A, B, C), provide an accurate natural Somali translation in `somali_translation`.\n"
+            "   - Pick your favorite variant ('A', 'B', or 'C') in `recommended_variant` and explain why in natural Somali in `recommendation_reason_so`.\n"
         )
 
         sys_prompt = system_instruction or load_persona_prompt()

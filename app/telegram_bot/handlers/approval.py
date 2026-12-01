@@ -58,6 +58,38 @@ async def _get_draft(session, draft_id: int) -> Optional[DraftModel]:
     return result.scalar_one_or_none()
 
 
+def format_variants_preview_lines(variants: dict, locale: str = "so") -> list[str]:
+    """Format A/B/C English posts + owner-only Somali translations + AI recommendation."""
+    lines: list[str] = []
+    for key, label_key in [("A", "variant_a"), ("B", "variant_b"), ("C", "variant_c")]:
+        entry = variants.get(key, {})
+        if isinstance(entry, dict):
+            post_text = entry.get("post_text", "")
+            so_trans = (entry.get("somali_translation") or "").strip()
+        else:
+            post_text = str(entry)
+            so_trans = ""
+
+        if post_text:
+            lines.append(t(label_key, locale, text=post_text))
+            if so_trans:
+                lines.append(f"🇸🇴 _Turjumaad:_ {so_trans}")
+            lines.append("")
+
+    rec = variants.get("_recommendation")
+    if isinstance(rec, dict) and rec.get("variant"):
+        rec_var = str(rec.get("variant", "A")).strip().upper()
+        reason_so = str(rec.get("reason_so") or "").strip()
+        if rec_var not in ("A", "B", "C"):
+            rec_var = "A"
+        lines.append(f"🤖 *Talada AI-ga:* Waxaan kugula talinayaa *Variant {rec_var}*")
+        if reason_so:
+            lines.append(f"💡 _{reason_so}_")
+        lines.append("")
+
+    return lines
+
+
 # ─────────────────────────────────────────────────────
 # send_draft_to_owner  (called by content engine & stubs)
 # ─────────────────────────────────────────────────────
@@ -123,14 +155,8 @@ async def send_draft_to_owner(
         lines.append(t("draft_risk_flags", locale, flags=risk_flags))
         lines.append("")
 
-    # Variants
-    for key, label_key in [("A", "variant_a"), ("B", "variant_b"), ("C", "variant_c")]:
-        text = variants.get(key, {})
-        if isinstance(text, dict):
-            text = text.get("post_text", "")
-        if text:
-            lines.append(t(label_key, locale, text=text))
-            lines.append("")
+    # Variants + Somali Translations + AI Recommendation (for owner in Telegram ONLY)
+    lines.extend(format_variants_preview_lines(variants, locale))
 
     # DRY RUN notice
     if settings.dry_run:
@@ -724,6 +750,113 @@ async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE) 
             parse_mode=ParseMode.MARKDOWN,
             reply_markup=reply_approval_keyboard(reply_id),
         )
+
+    else:
+        # Natural-language prompt from owner WITHOUT needing any /post command!
+        user_text = (update.message.text or "").strip()  # type: ignore[union-attr]
+        if len(user_text) < 3:
+            await update.message.reply_text(  # type: ignore[union-attr]
+                "👋 Fariin ama fikrad i soo qor (tusaale: _'Ar maanta Real Madrid waa laga badiyay ee post qosol ah ka samee'_) ama sawir toos ii soo dir!"
+            )
+            return
+
+        wait_msg = await update.message.reply_text(  # type: ignore[union-attr]
+            "🤖 *Fariintaada waan fahmay!* Waxaan kuugu diyaarinayaa 3 nooc oo post ah (oo leh turjumaad & talada AI-ga)... ⏳",
+            parse_mode=ParseMode.MARKDOWN,
+        )
+
+        try:
+            from app.services.content import ContentEngine
+            from app.services.facts import FactsService
+
+            lower_txt = user_text.lower()
+            no_image_phrases = ("sawir la'aan", "ha ku darin sawir", "qoraal kaliya", "no image", "text only")
+            explicit_no_img = any(p in lower_txt for p in no_image_phrases)
+            wants_design = (not explicit_no_img) and any(k in lower_txt for k in ("design", "card", "kaadh"))
+            wants_visual_img = (not explicit_no_img) and (not wants_design) and any(
+                k in lower_txt for k in ("sawir", "meme", "photo", "picture", "image")
+            )
+
+            async with get_session() as session:
+                facts_pkt = await FactsService().build_facts_packet(session)
+
+            facts_pkt.owner_notes.append(user_text)
+            draft_id: int
+
+            if wants_visual_img:
+                from app.services.visual_meme import obtain_visual_meme
+                from app.clients.gemini import GeminiClient
+
+                async with get_session() as session:
+                    visual_res = await obtain_visual_meme(session=session, topic=user_text, mode="auto")
+                    await session.commit()
+
+                if visual_res and visual_res.image_path.exists():
+                    try:
+                        v_resp, _ = await GeminiClient().generate_image_post_variants(
+                            image_path=visual_res.image_path,
+                            user_instruction=user_text,
+                        )
+                        variants_dict = {
+                            "A": v_resp.A.model_dump(),
+                            "B": v_resp.B.model_dump(),
+                            "C": v_resp.C.model_dump(),
+                            "_recommendation": {
+                                "variant": v_resp.recommended_variant,
+                                "reason_so": v_resp.recommendation_reason_so,
+                            },
+                        }
+                        async with get_session() as session:
+                            new_draft = DraftModel(
+                                post_type="PHOTO_POST",
+                                state="PENDING_APPROVAL",
+                                media_path=str(visual_res.image_path),
+                                facts_json=json.dumps({"source": visual_res.source, "owner_notes": user_text}),
+                                variants_json=json.dumps(variants_dict),
+                            )
+                            session.add(new_draft)
+                            await session.commit()
+                            draft_id = new_draft.id
+                    except Exception:
+                        wants_visual_img = False
+                else:
+                    wants_visual_img = False
+
+            if not wants_visual_img:
+                async with get_session() as session:
+                    draft = await ContentEngine().generate_draft(
+                        session,
+                        post_type="OWNER_IDEA",
+                        facts=facts_pkt,
+                        extra_context={"idea_text": user_text},
+                        run_llm_verifier=False,
+                    )
+                    if wants_design:
+                        try:
+                            from app.services.image_branding import generate_branded_quote_card
+                            v_data = json.loads(draft.variants_json or "{}")
+                            q_text = v_data.get("A", {}).get("post_text", "HALA MADRID")
+                            card = generate_branded_quote_card(quote_text=q_text, headline="MADRIDISTA TAKE")
+                            draft.media_path = str(card)
+                            draft.post_type = "PHOTO_POST"
+                            await session.commit()
+                        except Exception as card_err:
+                            logger.warning("Failed to attach requested design card", error=str(card_err))
+                    draft_id = draft.id
+
+            await send_draft_to_owner(
+                context.application,
+                draft_id,
+                owner_chat_id=settings.owner_chat_id,
+                locale=loc,
+            )
+            try:
+                await wait_msg.delete()
+            except Exception:
+                pass
+        except Exception as exc:
+            logger.error("Natural language prompt post creation failed", error=str(exc))
+            await update.message.reply_text(f"❌ Qalad ayaa dhacay: {exc}")  # type: ignore[union-attr]
 
 
 # ─────────────────────────────────────────────────────

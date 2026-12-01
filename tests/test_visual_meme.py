@@ -73,7 +73,9 @@ async def test_generate_ai_visual_image_and_fallback(test_session, monkeypatch, 
 
     img_bytes = _jpeg_bytes()
 
+    captured_urls = []
     async def mock_get_success(url, *args, **kwargs):
+        captured_urls.append(url)
         resp = MagicMock()
         resp.status_code = 200
         resp.content = img_bytes
@@ -89,6 +91,7 @@ async def test_generate_ai_visual_image_and_fallback(test_session, monkeypatch, 
     assert res is not None
     assert res.source == "ai_image"
     assert res.image_path.exists()
+    assert "model=flux" in captured_urls[0]
 
     # Now test obtain_visual_meme(mode="ai") fallback when Pollinations fails
     monkeypatch.setattr("app.services.visual_meme.generate_ai_visual_image", AsyncMock(return_value=None))
