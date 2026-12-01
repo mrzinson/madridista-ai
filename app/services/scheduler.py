@@ -456,7 +456,7 @@ class MadridistaScheduler:
                     logger.warning("Scheduler: Daily auto-post found empty text, skipping")
                     return
 
-                # Decide whether to attach a funny branded meme card (~35% of the time, not every time)
+                # Decide whether to attach a genuine visual meme/AI image (~35% of the time, not every time)
                 is_meme_post = random.random() < 0.35
                 meme_img = None
                 card_img = None
@@ -464,14 +464,33 @@ class MadridistaScheduler:
 
                 if is_meme_post:
                     try:
-                        from app.services.image_branding import generate_branded_meme_card
-                        meme_img = generate_branded_meme_card(
-                            quote_text=chosen_text,
-                            headline="REAL MADRID BANTER",
-                            tagline="MEME OF THE DAY 🤫",
-                        )
-                    except Exception as meme_err:
-                        logger.warning("Failed to generate meme card for auto-post", error=str(meme_err))
+                        from app.services.visual_meme import obtain_visual_meme
+                        visual_res = await obtain_visual_meme(session=session, topic=chosen_text, mode="auto")
+                        if visual_res and visual_res.image_path.exists():
+                            meme_img = visual_res.image_path
+                            # If fetched from social media, analyze with Gemini Vision so post text matches the meme!
+                            if visual_res.source == "social_meme":
+                                try:
+                                    v_resp, _ = await GeminiClient().generate_image_post_variants(
+                                        image_path=meme_img,
+                                        user_instruction=f"Meme title: {visual_res.title}",
+                                    )
+                                    chosen_text = v_resp.A.post_text or chosen_text
+                                except Exception as vis_err:
+                                    logger.debug("Vision captioning on auto-meme skipped", error=str(vis_err))
+                    except Exception as visual_err:
+                        logger.warning("Visual meme fetch/generation failed, falling back to meme card", error=str(visual_err))
+
+                    if meme_img is None:
+                        try:
+                            from app.services.image_branding import generate_branded_meme_card
+                            meme_img = generate_branded_meme_card(
+                                quote_text=chosen_text,
+                                headline="REAL MADRID BANTER",
+                                tagline="MEME OF THE DAY 🤫",
+                            )
+                        except Exception as meme_err:
+                            logger.warning("Failed to generate meme card for auto-post", error=str(meme_err))
 
                 if meme_img and Path(meme_img).exists():
                     # Post with Meme Image to Feed AND Story!
@@ -522,11 +541,12 @@ class MadridistaScheduler:
                 session.add(post_record)
                 await session.commit()
 
-                logger.info("Scheduler: Daily auto-post published successfully", post_id=post_id, variant=var_key, has_image=bool(card_img))
+                notify_img = meme_img or card_img
+                logger.info("Scheduler: Daily auto-post published successfully", post_id=post_id, variant=var_key, has_image=bool(notify_img))
 
                 # Notify owner on Telegram
                 if self.bot_app is not None and settings.owner_chat_id:
-                    has_img_tag = " 🖼️ [Sawir Leh]" if card_img else ""
+                    has_img_tag = " 🖼️ [Sawir Feed + Story]" if meme_img else (" 🖼️ [Sawir Story Kaliya]" if card_img else "")
                     notify_text = (
                         f"🚀 *Qoraal Cusub Ayaa Si Toos Ah Facebook Loogu Daabacay!*{has_img_tag}\n\n"
                         f"🎯 *Nooca:* Variant {var_key}\n\n"
@@ -534,8 +554,8 @@ class MadridistaScheduler:
                         f"🔗 [Ka Eeg Facebook]({permalink})"
                     )
                     try:
-                        if card_img and Path(card_img).exists():
-                            with open(card_img, "rb") as photo_fh:
+                        if notify_img and Path(notify_img).exists():
+                            with open(notify_img, "rb") as photo_fh:
                                 await self.bot_app.bot.send_photo(
                                     chat_id=settings.owner_chat_id,
                                     photo=photo_fh,

@@ -187,20 +187,52 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         f"👇 *Dooro variant-ka aad rabto inaad Facebook ku daabacdo:*"
     )
 
-    try:
-        with open(watermarked_path, "rb") as pf:
-            sent_msg = await message.reply_photo(
-                photo=pf,
-                caption=text_preview[:1024],
+    sent_msg = None
+    kb = draft_approval_keyboard(assigned_draft_id)
+    if len(text_preview) <= 950:
+        try:
+            with open(watermarked_path, "rb") as pf:
+                sent_msg = await message.reply_photo(
+                    photo=pf,
+                    caption=text_preview,
+                    parse_mode=ParseMode.MARKDOWN,
+                    reply_markup=kb,
+                )
+        except Exception:
+            try:
+                with open(watermarked_path, "rb") as pf:
+                    sent_msg = await message.reply_photo(
+                        photo=pf,
+                        caption=text_preview,
+                        parse_mode=None,
+                        reply_markup=kb,
+                    )
+            except Exception:
+                sent_msg = None
+    else:
+        try:
+            with open(watermarked_path, "rb") as pf:
+                await message.reply_photo(
+                    photo=pf,
+                    caption="🏷️ *Sawirkaaga oo wata astaanta @hamzezinson1*",
+                    parse_mode=ParseMode.MARKDOWN,
+                )
+        except Exception:
+            pass
+
+    if sent_msg is None:
+        try:
+            sent_msg = await message.reply_text(
+                text=text_preview,
                 parse_mode=ParseMode.MARKDOWN,
-                reply_markup=draft_approval_keyboard(assigned_draft_id),
+                reply_markup=kb,
             )
-    except Exception:
-        sent_msg = await message.reply_text(
-            text=text_preview,
-            parse_mode=ParseMode.MARKDOWN,
-            reply_markup=draft_approval_keyboard(assigned_draft_id),
-        )
+        except Exception:
+            sent_msg = await message.reply_text(
+                text=text_preview,
+                parse_mode=None,
+                reply_markup=kb,
+            )
 
     # Store telegram_message_id on draft
     async with get_session() as session:

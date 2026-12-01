@@ -328,55 +328,117 @@ async def cmd_idea(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 # /post or /generate
 # ──────────────────────────────────────────────
 
-async def cmd_post(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Prompt the owner whether to generate a post with an image (meme card) or text-only."""
-    loc = _locale(context)
-    user_idea = " ".join(context.args) if context.args else ""
-    context.user_data["pending_post_idea"] = user_idea
-
+def _build_post_step1(loc: str, user_idea: str) -> tuple[str, InlineKeyboardMarkup]:
+    """Build Step 1 message and keyboard: Image vs Text-only."""
     idea_info = f"💡 *Fikraddaada:* _{user_idea}_\n\n" if user_idea else ""
     prompt_text = (
         f"📝 *Diyaarinta Qoraalka Cusub*\n\n"
         f"{idea_info}"
-        f"📸 *Ma rabtaa in qoraalka lagu daro sawir (Branded Meme Card) mise qoraal kaliya?*"
+        f"📸 *Ma rabtaa in qoraalka lagu daro sawir mise qoraal kaliya?*"
         if loc == "so"
         else f"📝 *Drafting a New Post*\n\n"
         f"{idea_info}"
-        f"📸 *Do you want to include an image (Branded Meme Card) or text only?*"
+        f"📸 *Do you want to include an image or post text only?*"
     )
     keyboard = InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("🖼️ Haa, Sawir Ku Dar" if loc == "so" else "🖼️ Yes, With Image", callback_data="gen_choice|with_image"),
+            InlineKeyboardButton("🖼️ Haa, Sawir Ku Dar" if loc == "so" else "🖼️ Yes, With Image", callback_data="gen_choice|ask_image_type"),
             InlineKeyboardButton("📝 Maya, Qoraal Kaliya" if loc == "so" else "📝 No, Text Only", callback_data="gen_choice|text_only"),
         ],
         [
             InlineKeyboardButton("❌ Jooji" if loc == "so" else "❌ Cancel", callback_data="gen_choice|cancel"),
         ],
     ])
-    await update.message.reply_text(prompt_text, parse_mode=ParseMode.MARKDOWN, reply_markup=keyboard)
+    return prompt_text, keyboard
+
+
+def _build_post_step2_image_options(loc: str, user_idea: str) -> tuple[str, InlineKeyboardMarkup]:
+    """Build Step 2 message and keyboard: Design Quote Card vs Real Visual/Meme."""
+    idea_info = f"💡 *Fikraddaada:* _{user_idea}_\n\n" if user_idea else ""
+    prompt_text = (
+        f"🖼️ *Dooro Nooca Sawirka Aad Rabto:*\n\n"
+        f"{idea_info}"
+        f"1️⃣ *Design-ka Qoraalka:* Qoraalka oo lagu soo gudbiyo naqshaddii Real Madrid (Card sidii hore).\n"
+        f"2️⃣ *Sawir / Meme Caadi ah:* Sawir caadi ah ama Meme qosol leh oo AI sameeyo ama Social Media laga soo qaado (leh astaanta @hamzezinson1)."
+        if loc == "so"
+        else f"🖼️ *Choose Image Style:*\n\n"
+        f"{idea_info}"
+        f"1️⃣ *Branded Quote Design:* Your post text styled on a Real Madrid graphic card.\n"
+        f"2️⃣ *Normal Image / Meme:* A real AI-generated picture or viral social media meme (with @hamzezinson1 watermark)."
+    )
+    keyboard = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("🎨 1. Design-ka Qoraalka" if loc == "so" else "🎨 1. Quote Design Card", callback_data="gen_choice|design_card"),
+        ],
+        [
+            InlineKeyboardButton("🤣 2. Sawir / Meme Caadi ah" if loc == "so" else "🤣 2. Normal Image / Meme", callback_data="gen_choice|visual_meme"),
+        ],
+        [
+            InlineKeyboardButton("⬅️ Dib u Noqo" if loc == "so" else "⬅️ Back", callback_data="gen_choice|back"),
+            InlineKeyboardButton("❌ Jooji" if loc == "so" else "❌ Cancel", callback_data="gen_choice|cancel"),
+        ],
+    ])
+    return prompt_text, keyboard
+
+
+async def cmd_post(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Prompt the owner whether to generate a post with an image or text-only."""
+    loc = _locale(context)
+    user_idea = " ".join(context.args) if context.args else ""
+    context.user_data["pending_post_idea"] = user_idea
+    prompt_text, keyboard = _build_post_step1(loc, user_idea)
+    await update.message.reply_text(prompt_text, parse_mode=ParseMode.MARKDOWN, reply_markup=keyboard)  # type: ignore[union-attr]
 
 
 async def cb_generate_choice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Handle owner's choice of with_image or text_only for on-demand post generation."""
+    """Handle owner's choices for on-demand post and image type generation."""
     query = update.callback_query
     await query.answer()
     loc = _locale(context)
 
-    action = query.data.split("|")[1]
+    action = query.data.split("|")[1]  # type: ignore[union-attr]
+    user_idea = context.user_data.get("pending_post_idea", "")  # type: ignore[union-attr]
+
     if action == "cancel":
         await query.edit_message_reply_markup(reply_markup=None)
-        await query.message.reply_text("❌ Qoraal diyaarintii waa la joojiyay." if loc == "so" else "❌ Post drafting cancelled.")
-        context.user_data.pop("pending_post_idea", None)
+        await query.message.reply_text("❌ Qoraal diyaarintii waa la joojiyay." if loc == "so" else "❌ Post drafting cancelled.")  # type: ignore[union-attr]
+        context.user_data.pop("pending_post_idea", None)  # type: ignore[union-attr]
         return
 
-    with_image = (action == "with_image")
-    user_idea = context.user_data.pop("pending_post_idea", "")
+    if action == "ask_image_type":
+        prompt_text, keyboard = _build_post_step2_image_options(loc, user_idea)
+        await query.edit_message_text(prompt_text, parse_mode=ParseMode.MARKDOWN, reply_markup=keyboard)
+        return
 
-    loading_text = (
-        "⏳ *Qoraal iyo sawir meme ah ayaa lagu diyaarinayaa Gemini AI... Fadlan sug wax yar...* 🎨"
-        if with_image
-        else "⏳ *Qoraal cusub ayaa lagu diyaarinayaa Gemini AI... Fadlan sug wax yar...* ✍️"
-    )
+    if action == "back":
+        prompt_text, keyboard = _build_post_step1(loc, user_idea)
+        await query.edit_message_text(prompt_text, parse_mode=ParseMode.MARKDOWN, reply_markup=keyboard)
+        return
+
+    # Proceed with generation; clear stored idea
+    user_idea = context.user_data.pop("pending_post_idea", "")  # type: ignore[union-attr]
+    is_design_card = action in ("design_card", "with_image")
+    is_visual_meme = (action == "visual_meme")
+
+    if is_visual_meme:
+        loading_text = (
+            "⏳ *Sawir / Meme caadi ah ayaa AI samaynaysaa ama Social Media laga soo qaadayaa, kadibna qoraal qosol leh ayaa laga diyaarinayaa... Fadlan sug wax yar...* 🤣🎨"
+            if loc == "so"
+            else "⏳ *Sourcing a visual meme / AI image and writing funny captions... Please wait...* 🤣🎨"
+        )
+    elif is_design_card:
+        loading_text = (
+            "⏳ *Qoraal iyo sawir design ah ayaa lagu diyaarinayaa Gemini AI... Fadlan sug wax yar...* 🎨"
+            if loc == "so"
+            else "⏳ *Generating post and branded design card... Please wait...* 🎨"
+        )
+    else:
+        loading_text = (
+            "⏳ *Qoraal cusub ayaa lagu diyaarinayaa Gemini AI... Fadlan sug wax yar...* ✍️"
+            if loc == "so"
+            else "⏳ *Generating text-only post draft... Please wait...* ✍️"
+        )
+
     await query.edit_message_text(loading_text, parse_mode=ParseMode.MARKDOWN)
 
     try:
@@ -384,7 +446,7 @@ async def cb_generate_choice(update: Update, context: ContextTypes.DEFAULT_TYPE)
         from app.services.facts import FactsService
         from app.telegram_bot.handlers.approval import send_draft_to_owner
 
-        # Step 1: Read facts quickly and close session immediately
+        # Step 1: Read facts quickly and close DB session before network/AI calls
         async with get_session() as session:
             facts_svc = FactsService()
             facts_pkt = await facts_svc.build_facts_packet(session)
@@ -395,35 +457,105 @@ async def cb_generate_choice(update: Update, context: ContextTypes.DEFAULT_TYPE)
         else:
             post_type = "ENGAGEMENT"
 
-        # Step 2: Generate draft
-        async with get_session() as session:
-            engine = ContentEngine()
-            draft = await engine.generate_draft(
-                session,
-                post_type=post_type,
-                facts=facts_pkt,
-                run_llm_verifier=False,
-            )
+        draft_id: int
 
-            # If user wanted an image, generate a branded meme card!
-            if with_image:
+        if is_visual_meme:
+            # Source a real visual image/meme first (no open DB session during network calls)
+            from app.services.visual_meme import obtain_visual_meme
+            from app.clients.gemini import GeminiClient
+
+            async with get_session() as session:
+                visual_res = await obtain_visual_meme(session=session, topic=user_idea, mode="auto")
+                await session.commit()
+
+            if visual_res and visual_res.image_path.exists():
+                instruction_parts = [p for p in [user_idea, f"Meme context: {visual_res.title}" if visual_res.title else ""] if p]
+                combined_note = " | ".join(instruction_parts)
+                variants_dict: dict
                 try:
-                    import json
-                    from app.services.image_branding import generate_branded_meme_card
-                    variants = json.loads(draft.variants_json or "{}")
-                    quote_sample = variants.get("A", {}).get("post_text", "REAL MADRID TAKE")
-                    meme_card = generate_branded_meme_card(
-                        quote_text=quote_sample,
-                        headline="REAL MADRID BANTER",
-                        tagline="MADRIDISTA AI TAKE 👑",
+                    gemini = GeminiClient()
+                    v_resp, _ = await gemini.generate_image_post_variants(
+                        image_path=visual_res.image_path,
+                        user_instruction=combined_note,
                     )
-                    draft.media_path = str(meme_card)
-                    draft.post_type = "PHOTO_POST"
-                    await session.commit()
-                except Exception as card_err:
-                    logger.warning("Failed to generate meme card for on-demand post", error=str(card_err))
+                    variants_dict = {
+                        "A": {"post_text": v_resp.A.post_text},
+                        "B": {"post_text": v_resp.B.post_text},
+                        "C": {"post_text": v_resp.C.post_text},
+                    }
+                except Exception as vis_err:
+                    logger.warning("Gemini vision captioning failed for visual meme, falling back to ContentEngine", error=str(vis_err))
+                    async with get_session() as session:
+                        tmp_draft = await ContentEngine().generate_draft(
+                            session, post_type=post_type, facts=facts_pkt, run_llm_verifier=False
+                        )
+                        variants_dict = json.loads(tmp_draft.variants_json or "{}")
+                        tmp_draft.media_path = str(visual_res.image_path)
+                        tmp_draft.post_type = "PHOTO_POST"
+                        await session.commit()
+                        draft_id = tmp_draft.id
+                        variants_dict = {}
 
-            draft_id = draft.id
+                if variants_dict:
+                    async with get_session() as session:
+                        new_draft = DraftModel(
+                            post_type="PHOTO_POST",
+                            state="PENDING_APPROVAL",
+                            media_path=str(visual_res.image_path),
+                            facts_json=json.dumps({
+                                "source": visual_res.source,
+                                "title": visual_res.title,
+                                "owner_notes": user_idea,
+                            }),
+                            variants_json=json.dumps(variants_dict),
+                        )
+                        session.add(new_draft)
+                        await session.commit()
+                        draft_id = new_draft.id
+            else:
+                # Fallback if both AI & social meme sources failed
+                async with get_session() as session:
+                    draft = await ContentEngine().generate_draft(
+                        session, post_type=post_type, facts=facts_pkt, run_llm_verifier=False
+                    )
+                    try:
+                        from app.services.image_branding import generate_branded_meme_card
+                        v_data = json.loads(draft.variants_json or "{}")
+                        q_text = v_data.get("A", {}).get("post_text", "HALA MADRID")
+                        card = generate_branded_meme_card(quote_text=q_text)
+                        draft.media_path = str(card)
+                        draft.post_type = "PHOTO_POST"
+                        await session.commit()
+                    except Exception as fb_err:
+                        logger.warning("Fallback meme card generation failed", error=str(fb_err))
+                    draft_id = draft.id
+        else:
+            # Text-only OR Branded Quote Design Card
+            async with get_session() as session:
+                engine = ContentEngine()
+                draft = await engine.generate_draft(
+                    session,
+                    post_type=post_type,
+                    facts=facts_pkt,
+                    run_llm_verifier=False,
+                )
+
+                if is_design_card:
+                    try:
+                        from app.services.image_branding import generate_branded_quote_card
+                        variants = json.loads(draft.variants_json or "{}")
+                        quote_sample = variants.get("A", {}).get("post_text", "REAL MADRID TAKE")
+                        design_card = generate_branded_quote_card(
+                            quote_text=quote_sample,
+                            headline="MADRIDISTA TAKE",
+                        )
+                        draft.media_path = str(design_card)
+                        draft.post_type = "PHOTO_POST"
+                        await session.commit()
+                    except Exception as card_err:
+                        logger.warning("Failed to generate design quote card for on-demand post", error=str(card_err))
+
+                draft_id = draft.id
 
         await send_draft_to_owner(
             context.application,
@@ -432,13 +564,13 @@ async def cb_generate_choice(update: Update, context: ContextTypes.DEFAULT_TYPE)
             locale=loc,
         )
         try:
-            await query.message.delete()
+            await query.message.delete()  # type: ignore[union-attr]
         except Exception:
             pass
     except Exception as exc:
         logger.error("Failed to generate on-demand post from choice", error=str(exc))
         err_msg = f"❌ Qalad: {exc}" if loc == "so" else f"❌ Error: {exc}"
-        await query.message.reply_text(err_msg)
+        await query.message.reply_text(err_msg)  # type: ignore[union-attr]
 
 
 # ──────────────────────────────────────────────

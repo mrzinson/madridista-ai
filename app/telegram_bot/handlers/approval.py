@@ -139,21 +139,44 @@ async def send_draft_to_owner(
     message_text = "\n".join(lines)
     keyboard = draft_approval_keyboard(draft_id)
 
-    # If draft has media_path, send as photo with caption; otherwise send as text message
+    # If draft has media_path, send the photo cleanly without truncating variants
     media_path = draft.media_path
     msg = None
     if media_path and Path(media_path).exists():
-        try:
-            with open(media_path, "rb") as pf:
-                msg = await app.bot.send_photo(
-                    chat_id=owner_chat_id,
-                    photo=pf,
-                    caption=message_text[:1024],
-                    parse_mode=ParseMode.MARKDOWN,
-                    reply_markup=keyboard,
-                )
-        except Exception as photo_err:
-            logger.warning("Failed to send draft photo, falling back to message", error=str(photo_err))
+        if len(message_text) <= 950:
+            try:
+                with open(media_path, "rb") as pf:
+                    msg = await app.bot.send_photo(
+                        chat_id=owner_chat_id,
+                        photo=pf,
+                        caption=message_text,
+                        parse_mode=ParseMode.MARKDOWN,
+                        reply_markup=keyboard,
+                    )
+            except Exception as photo_err:
+                logger.warning("send_photo with markdown failed; retrying plain caption", error=str(photo_err))
+                try:
+                    with open(media_path, "rb") as pf:
+                        msg = await app.bot.send_photo(
+                            chat_id=owner_chat_id,
+                            photo=pf,
+                            caption=message_text,
+                            parse_mode=None,
+                            reply_markup=keyboard,
+                        )
+                except Exception as plain_err:
+                    logger.warning("Failed to send draft photo", error=str(plain_err))
+        else:
+            # Long variants text: send photo first, then full text + buttons underneath
+            try:
+                with open(media_path, "rb") as pf:
+                    await app.bot.send_photo(
+                        chat_id=owner_chat_id,
+                        photo=pf,
+                        caption="📸 Sawirka qoraalka la socda (MADRIDISTA AI | @hamzezinson1)" if locale == "so" else "📸 Attached visual (MADRIDISTA AI | @hamzezinson1)",
+                    )
+            except Exception as photo_err:
+                logger.warning("Failed to send standalone draft photo", error=str(photo_err))
 
     if msg is None:
         try:

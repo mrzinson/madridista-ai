@@ -1,14 +1,19 @@
-"""Tests for interactive /post choice (with image vs text-only) and post_now loading indicator."""
+"""Tests for interactive /post two-option image flow, visual meme service, and post_now loading indicator."""
 
 from __future__ import annotations
 
+import io
 import json
 from contextlib import asynccontextmanager
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from PIL import Image
 
+from app.clients.gemini import DraftVariant, GeneratedVariantsResponse
 from app.db.models import DraftModel
+from app.services.visual_meme import VisualMemeResult
 from app.telegram_bot.handlers.approval import cb_post_now
 from app.telegram_bot.handlers.commands import cb_generate_choice, cmd_post
 
@@ -28,7 +33,7 @@ def _make_callback_update(data: str) -> MagicMock:
 
 @pytest.mark.asyncio
 async def test_cmd_post_shows_interactive_choice():
-    """Verify /post displays inline keyboard with image choice."""
+    """Verify /post displays Step 1 keyboard with 'ask_image_type' and 'text_only'."""
     update = MagicMock()
     update.message = MagicMock()
     update.message.reply_text = AsyncMock()
@@ -42,14 +47,36 @@ async def test_cmd_post_shows_interactive_choice():
     assert update.message.reply_text.called
     call_args = update.message.reply_text.call_args
     prompt_sent = call_args[0][0] if call_args[0] else call_args.kwargs.get("text", "")
+    markup = call_args.kwargs.get("reply_markup")
     assert "📸" in prompt_sent or "Sawir" in prompt_sent
-    assert call_args.kwargs.get("reply_markup") is not None
+    assert markup is not None
+    callbacks = [btn.callback_data for row in markup.inline_keyboard for btn in row]
+    assert "gen_choice|ask_image_type" in callbacks
+    assert "gen_choice|text_only" in callbacks
     assert ctx.user_data["pending_post_idea"] == "El Clásico hype"
 
 
 @pytest.mark.asyncio
-async def test_cb_generate_choice_with_image(test_session, monkeypatch, tmp_path):
-    """Verify choosing 'with_image' generates a meme card and attaches to draft."""
+async def test_cb_generate_choice_ask_image_type_shows_two_options():
+    """Verify clicking 'Haa, Sawir Ku Dar' shows the two image options: design_card & visual_meme."""
+    update = _make_callback_update("gen_choice|ask_image_type")
+    ctx = MagicMock()
+    ctx.user_data = {"pending_post_idea": "Vini Jr celebration", "locale": "so"}
+
+    await cb_generate_choice(update, ctx)
+
+    assert update.callback_query.edit_message_text.called
+    call_args = update.callback_query.edit_message_text.call_args
+    markup = call_args.kwargs.get("reply_markup")
+    callbacks = [btn.callback_data for row in markup.inline_keyboard for btn in row]
+    assert "gen_choice|design_card" in callbacks
+    assert "gen_choice|visual_meme" in callbacks
+    assert "gen_choice|back" in callbacks
+
+
+@pytest.mark.asyncio
+async def test_cb_generate_choice_design_card(test_session, monkeypatch, tmp_path):
+    """Verify choosing 'design_card' generates a branded quote design card and attaches to draft."""
     @asynccontextmanager
     async def mock_get_session():
         yield test_session
@@ -58,15 +85,15 @@ async def test_cb_generate_choice_with_image(test_session, monkeypatch, tmp_path
     monkeypatch.setattr("app.telegram_bot.handlers.approval.get_session", mock_get_session)
     monkeypatch.setattr("app.services.image_branding.OUTPUT_MEDIA_DIR", tmp_path)
 
-    update = _make_callback_update("gen_choice|with_image")
+    update = _make_callback_update("gen_choice|design_card")
     ctx = MagicMock()
     ctx.user_data = {"pending_post_idea": "Mbappé masterclass"}
     ctx.application = MagicMock()
     ctx.application.bot.send_message = AsyncMock(return_value=MagicMock(message_id=555))
     ctx.application.bot.send_photo = AsyncMock(return_value=MagicMock(message_id=556))
 
-    # Mock ContentEngine
     from app.services.content import ContentEngine
+
     async def mock_generate_draft(*args, **kwargs):
         draft = DraftModel(
             post_type="OWNER_IDEA",
@@ -83,18 +110,68 @@ async def test_cb_generate_choice_with_image(test_session, monkeypatch, tmp_path
 
     await cb_generate_choice(update, ctx)
 
-    # Verify query.edit_message_text called with loading indicator
     assert update.callback_query.edit_message_text.called
     loading_text = update.callback_query.edit_message_text.call_args[0][0]
     assert "⏳" in loading_text
 
-    # Verify draft created with media_path
     from sqlalchemy import select
     res = await test_session.execute(select(DraftModel).order_by(DraftModel.id.desc()))
     draft = res.scalars().first()
     assert draft is not None
     assert draft.media_path is not None
-    assert "meme_card" in draft.media_path
+    assert "quote_card" in draft.media_path
+
+
+@pytest.mark.asyncio
+async def test_cb_generate_choice_visual_meme(test_session, monkeypatch, tmp_path):
+    """Verify choosing 'visual_meme' fetches/generates a visual image and writes vision-based variants."""
+    @asynccontextmanager
+    async def mock_get_session():
+        yield test_session
+
+    monkeypatch.setattr("app.telegram_bot.handlers.commands.get_session", mock_get_session)
+    monkeypatch.setattr("app.telegram_bot.handlers.approval.get_session", mock_get_session)
+
+    # Create a real temporary JPEG image
+    img_path = tmp_path / "watermarked_visual_meme.jpg"
+    Image.new("RGB", (400, 400), color=(20, 40, 80)).save(img_path, format="JPEG")
+
+    async def mock_obtain_visual_meme(session=None, topic="", mode="auto"):
+        return VisualMemeResult(
+            image_path=img_path,
+            source="social_meme",
+            title="Barca fans watching Madrid lift another trophy",
+            origin_url="https://reddit.com/r/realmadrid/123",
+        )
+
+    monkeypatch.setattr("app.services.visual_meme.obtain_visual_meme", mock_obtain_visual_meme)
+
+    fake_variants = GeneratedVariantsResponse(
+        A=DraftVariant(post_text="Rival fans watching from home again 😂 #HalaMadrid"),
+        B=DraftVariant(post_text="Another trophy night at the Bernabéu! 👑 #RealMadrid"),
+        C=DraftVariant(post_text="15 UCLs and counting. Keep barking! 🤍 #HalaMadrid"),
+    )
+    mock_gemini = MagicMock()
+    mock_gemini.generate_image_post_variants = AsyncMock(return_value=(fake_variants, []))
+    monkeypatch.setattr("app.clients.gemini.GeminiClient", lambda: mock_gemini)
+
+    update = _make_callback_update("gen_choice|visual_meme")
+    ctx = MagicMock()
+    ctx.user_data = {"pending_post_idea": ""}
+    ctx.application = MagicMock()
+    ctx.application.bot.send_message = AsyncMock(return_value=MagicMock(message_id=777))
+    ctx.application.bot.send_photo = AsyncMock(return_value=MagicMock(message_id=778))
+
+    await cb_generate_choice(update, ctx)
+
+    from sqlalchemy import select
+    res = await test_session.execute(select(DraftModel).order_by(DraftModel.id.desc()))
+    draft = res.scalars().first()
+    assert draft is not None
+    assert draft.post_type == "PHOTO_POST"
+    assert draft.media_path == str(img_path)
+    variants = json.loads(draft.variants_json)
+    assert "Rival fans" in variants["A"]["post_text"]
 
 
 @pytest.mark.asyncio
@@ -126,12 +203,8 @@ async def test_cb_post_now_shows_loading_indicator(test_session, monkeypatch):
 
     await cb_post_now(update, ctx)
 
-    # 1. query.answer called with alert/popup text
     assert update.callback_query.answer.called
     ans_text = update.callback_query.answer.call_args[0][0]
     assert "Daabacaadda" in ans_text or "socota" in ans_text
-
-    # 2. progress_msg replied with loading indicator
     assert update.callback_query.message.reply_text.called
-    # 3. progress_msg deleted upon successful completion
     assert progress_msg.delete.called
