@@ -3,6 +3,7 @@
 import asyncio
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Optional
 from sqlalchemy import text
 from app.config import settings
 from app.db.session import get_engine
@@ -11,8 +12,12 @@ from app.logging_conf import get_logger, setup_logging
 logger = get_logger("madridista.backup")
 
 
-async def backup_sqlite() -> Path:
-    """Create a consistent SQLite backup using online VACUUM INTO."""
+async def backup_sqlite() -> Optional[Path]:
+    """Create a consistent SQLite backup using online VACUUM INTO (skipped for external DBs)."""
+    if "sqlite" not in settings.database_url.lower():
+        logger.info("Skipping SQLite VACUUM backup; external database configured")
+        return None
+
     backup_dir = settings.data_dir / "backups"
     backup_dir.mkdir(parents=True, exist_ok=True)
 

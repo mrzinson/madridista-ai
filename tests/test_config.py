@@ -27,3 +27,15 @@ def test_competition_codes():
     primary_codes = [c.code for c in settings.competitions.primary]
     assert "PD" in primary_codes
     assert "CL" in primary_codes
+
+
+def test_render_port_and_external_url_detection(monkeypatch):
+    """Verify Render PORT and RENDER_EXTERNAL_URL are auto-picked up cleanly."""
+    monkeypatch.setenv("PORT", "10000")
+    monkeypatch.delenv("DASHBOARD_PORT", raising=False)
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://madridista-ai.onrender.com/")
+    monkeypatch.setenv("DASHBOARD_PUBLIC_URL", "http://localhost:8080")
+
+    s = Settings.load()
+    assert s.dashboard_port == 10000
+    assert s.dashboard_public_url == "https://madridista-ai.onrender.com"

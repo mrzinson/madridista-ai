@@ -30,25 +30,33 @@ OUTPUT_MEDIA_DIR = Path(settings.media_dir)
 
 
 def _get_font(size: int, bold: bool = False) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
-    """Safely obtain a standard TrueType font or fallback to default."""
+    """Safely obtain a standard TrueType font across Windows & Linux or fallback cleanly."""
     font_names = [
         "arialbd.ttf" if bold else "arial.ttf",
         "segoeuib.ttf" if bold else "segoeui.ttf",
         "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf",
+        "LiberationSans-Bold.ttf" if bold else "LiberationSans-Regular.ttf",
     ]
-    # Check Windows font directory
-    win_fonts = Path(os.environ.get("WINDIR", "C:\\Windows")) / "Fonts"
-    for fn in font_names:
-        fp = win_fonts / fn
-        if fp.exists():
-            try:
-                return ImageFont.truetype(str(fp), size)
-            except Exception:
-                pass
-    # Fallback
+    search_dirs = [
+        Path(os.environ.get("WINDIR", "C:\\Windows")) / "Fonts",
+        Path("/usr/share/fonts/truetype/dejavu"),
+        Path("/usr/share/fonts/truetype/liberation"),
+        Path("/usr/share/fonts"),
+    ]
+    for font_dir in search_dirs:
+        if not font_dir.exists():
+            continue
+        for fn in font_names:
+            fp = font_dir / fn
+            if fp.exists():
+                try:
+                    return ImageFont.truetype(str(fp), size)
+                except Exception:
+                    pass
+    # Pillow 10+ supports size parameter on load_default
     try:
-        return ImageFont.load_default()
-    except Exception:
+        return ImageFont.load_default(size=size)
+    except TypeError:
         return ImageFont.load_default()
 
 

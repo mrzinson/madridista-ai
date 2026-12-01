@@ -1,0 +1,50 @@
+services:
+  - type: web
+    name: madridista-ai
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DRY_RUN
+        value: "false"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: DEFAULT_LOCALE
+        value: so
+      - key: AUTO_REPLY_MODE
+        value: "true"
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: ENABLE_GROUNDING
+        value: "false"
+      - key: GEMINI_MAX_CALLS_PER_DAY
+        value: "100"
+      - key: FD_PLAN
+        value: free
+      - key: FB_GRAPH_VERSION
+        value: v21.0
+      - key: DASHBOARD_HOST
+        value: 0.0.0.0
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: OWNER_CHAT_ID
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_COMMENTS_API_KEY
+        sync: false
+      - key: FOOTBALL_DATA_API_KEY
+        sync: false
+      - key: FB_PAGE_ID
+        sync: false
+      - key: FB_PAGE_ACCESS_TOKEN
+        sync: false
+      - key: FB_APP_ID
+        sync: false
+      - key: FB_APP_SECRET
+        sync: false
+      - key: DATABASE_URL
+        sync: false

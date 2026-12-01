@@ -37,6 +37,12 @@ dashboard_app.add_middleware(
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 
 
+@dashboard_app.get("/health")
+async def health_check() -> dict[str, str]:
+    """Fast healthcheck endpoint for Render / uptime monitors."""
+    return {"status": "ok", "service": "madridista-ai"}
+
+
 @dashboard_app.get("/", response_class=HTMLResponse)
 async def serve_dashboard() -> str:
     """Serve the main Telegram WebApp HTML dashboard."""

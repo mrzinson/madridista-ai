@@ -4,6 +4,7 @@ Uses Pydantic v2 and pydantic-settings for robust validation and type safety.
 """
 
 from pathlib import Path
+import os
 from typing import Any, Dict, List, Optional
 import yaml
 from pydantic import BaseModel, Field
@@ -131,6 +132,23 @@ class Settings(BaseSettings):
         # Overlay YAML structure
         merged_kwargs = {**yaml_data, **overrides}
         settings = cls(**merged_kwargs)
+
+        # Render / PaaS auto-configuration:
+        # 1. Bind to platform-injected PORT if DASHBOARD_PORT wasn't explicitly set
+        env_port = os.environ.get("PORT")
+        if env_port and "DASHBOARD_PORT" not in os.environ and "dashboard_port" not in overrides:
+            try:
+                settings.dashboard_port = int(env_port)
+            except ValueError:
+                pass
+
+        # 2. Auto-use Render's HTTPS URL for Telegram Mini App unless explicitly overridden
+        render_url = os.environ.get("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+        if render_url and (
+            not settings.dashboard_public_url
+            or settings.dashboard_public_url.startswith("http://localhost")
+        ):
+            settings.dashboard_public_url = render_url
 
         # Ensure directories exist
         settings.data_dir.mkdir(parents=True, exist_ok=True)

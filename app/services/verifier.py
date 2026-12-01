@@ -168,7 +168,7 @@ def run_deterministic_checks(post_text: str, facts_json: str) -> list[str]:
     text_no_tags = re.sub(r"#\w+", "", stripped)
     numbers = re.findall(r"\b(\d+)(?:st|nd|rd|th)?\b", text_no_tags)
     for num in numbers:
-        if num not in ALLOWED_NUMBERS and num not in facts_json:
+        if num not in ALLOWED_NUMBERS and not re.search(rf"\b{re.escape(num)}\b", facts_json):
             issues.append(f"Ungrounded number '{num}' not found in FACTS_PACKET.")
 
     # Mid-sentence proper noun check

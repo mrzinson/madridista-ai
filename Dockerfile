@@ -1,4 +1,4 @@
-# Madridista AI - Production Dockerfile
+# Madridista AI - Production Dockerfile (Render & Cloud Ready)
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -8,10 +8,11 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# Install system dependencies
+# Install system dependencies + DejaVu fonts for Pillow quote cards & watermarks
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     curl \
+    fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 # Install python dependencies
@@ -21,10 +22,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy application source
 COPY . .
 
-# Create volume target directories
+# Create runtime directories
 RUN mkdir -p /app/data /app/data/media
 
-VOLUME ["/app/data"]
+EXPOSE 8080
 
-# Default entrypoint runs healthcheck and main loop
+# Default entrypoint starts Telegram bot, APScheduler, and FastAPI Mini App Dashboard
 CMD ["python", "-m", "app.main"]

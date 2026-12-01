@@ -9,6 +9,17 @@ from app.db.models import SettingsModel
 
 
 @pytest.mark.asyncio
+async def test_dashboard_health_endpoint():
+    """Verify /health returns 200 OK for Render healthcheck & keep-alive pings."""
+    async with AsyncClient(
+        transport=ASGITransport(app=dashboard_app), base_url="http://test"
+    ) as ac:
+        response = await ac.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "service": "madridista-ai"}
+
+
+@pytest.mark.asyncio
 async def test_dashboard_html_serves_ok():
     """Verify the Mini App root route serves valid HTML with Telegram WebApp SDK."""
     async with AsyncClient(
