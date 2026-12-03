@@ -289,3 +289,29 @@ async def test_reply_edit_flow(test_session, monkeypatch):
     assert reply.reply_text == "Edited witty fan reply! 🤍"
     assert "awaiting" not in ctx.user_data
     update_text.message.reply_text.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_poll_all_recent_posts_deduplicates_short_and_full_ids(test_session):
+    """Verify poll_all_recent_posts avoids duplicating posts when feed returns pageid_postid."""
+    p_short = PostModel(
+        fb_post_id="99887766",
+        message="Existing photo post",
+        published_at=datetime.now(timezone.utc),
+    )
+    test_session.add(p_short)
+    await test_session.commit()
+
+    mock_fb = MagicMock()
+    mock_fb.get_recent_posts = AsyncMock(
+        return_value=[{"id": "1430936293443250_99887766", "message": "Existing photo post"}]
+    )
+    mock_fb.get_comments = AsyncMock(return_value=[])
+
+    service = RepliesService(facebook_client=mock_fb, gemini_client=MagicMock())
+    await service.poll_all_recent_posts(test_session)
+
+    # Should only call get_comments once (no duplicate DB row created)
+    assert mock_fb.get_comments.await_count == 1
+    rows = (await test_session.execute(select(PostModel))).scalars().all()
+    assert len(rows) == 1

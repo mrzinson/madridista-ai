@@ -365,7 +365,7 @@ async def cb_post_now(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                 await query.message.reply_text(f"❌ Facebook publish error: {exc}")  # type: ignore[union-attr]
             return
 
-        post_id = str(pub_res.get("id") or pub_res.get("post_id") or f"fb_{draft_id}")
+        post_id = str(pub_res.get("post_id") or pub_res.get("id") or f"fb_{draft_id}")
         permalink = pub_res.get("permalink_url") or f"https://www.facebook.com/{post_id}"
 
         # Record post in posts table

@@ -168,39 +168,60 @@ class RepliesService:
         return created_replies
 
     async def poll_all_recent_posts(self, session: AsyncSession) -> list[ReplyModel]:
-        """Poll comments on all posts published within the lookback window."""
+        """Poll comments on recent unique posts within the lookback window."""
         lookback_days = settings.limits.comment_max_history_days
         cutoff = datetime.now(timezone.utc) - timedelta(days=lookback_days)
 
         res = await session.execute(
-            select(PostModel).where(
+            select(PostModel)
+            .where(
                 PostModel.published_at >= cutoff,
                 ~PostModel.fb_post_id.like("sim_post_%"),
             )
+            .order_by(PostModel.published_at.desc())
         )
-        posts = list(res.scalars().all())
+        all_db_posts = list(res.scalars().all())
 
-        # Also fetch live posts directly from Facebook feed to catch any recent post
+        # Deduplicate by canonical Facebook post ID (or trailing ID after '_') & cap at 12 posts per 30s cycle
+        seen_keys: set[str] = set()
+        posts: list[PostModel] = []
+        for p in all_db_posts:
+            if not p.fb_post_id:
+                continue
+            seen_keys.add(p.fb_post_id)
+            seen_keys.add(p.fb_post_id.split("_")[-1])
+            if len(posts) < 12:
+                posts.append(p)
+
+        # Also fetch live posts directly from Facebook feed to catch any recent unrecorded post
         try:
             live_posts = await self.fb.get_recent_posts(limit=10)
-            existing_fb_ids = {p.fb_post_id for p in posts if p.fb_post_id}
             for lp in live_posts:
-                lp_id = str(lp.get("id", ""))
-                if lp_id and lp_id not in existing_fb_ids:
-                    p_rec = PostModel(
-                        fb_post_id=lp_id,
-                        permalink=lp.get("permalink_url") or f"https://facebook.com/{lp_id}",
-                        message=lp.get("message", "Real Madrid Update"),
-                        published_at=datetime.now(timezone.utc),
+                lp_id = str(lp.get("id", "")).strip()
+                short_id = lp_id.split("_")[-1] if lp_id else ""
+                if lp_id and lp_id not in seen_keys and short_id not in seen_keys:
+                    # Double check entire posts table before inserting
+                    exists_res = await session.execute(
+                        select(PostModel).where(PostModel.fb_post_id == lp_id).limit(1)
                     )
-                    session.add(p_rec)
-                    await session.flush()
-                    posts.append(p_rec)
+                    if exists_res.scalars().first() is None:
+                        p_rec = PostModel(
+                            fb_post_id=lp_id,
+                            permalink=lp.get("permalink_url") or f"https://facebook.com/{lp_id}",
+                            message=lp.get("message", "Real Madrid Update"),
+                            published_at=datetime.now(timezone.utc),
+                        )
+                        session.add(p_rec)
+                        await session.flush()
+                        posts.insert(0, p_rec)
+                    seen_keys.add(lp_id)
+                    if short_id:
+                        seen_keys.add(short_id)
         except Exception as live_err:
             logger.debug("Failed to fetch live feed posts during comment poll", error=str(live_err))
 
         all_replies: list[ReplyModel] = []
-        for post in posts:
+        for post in posts[:12]:
             replies = await self.poll_comments_for_post(session, post)
             all_replies.extend(replies)
 

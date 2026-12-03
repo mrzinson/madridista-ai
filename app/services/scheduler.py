@@ -522,7 +522,7 @@ class MadridistaScheduler:
                         except Exception as story_err:
                             logger.warning("Daily auto-post Facebook Story failed", error=str(story_err))
 
-                post_id = str(pub_res.get("id") or pub_res.get("post_id") or f"fb_{draft.id}")
+                post_id = str(pub_res.get("post_id") or pub_res.get("id") or f"fb_{draft.id}")
                 permalink = pub_res.get("permalink_url") or f"https://www.facebook.com/{post_id}"
 
                 # Update database record
